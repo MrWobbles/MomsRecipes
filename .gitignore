@@ -1,0 +1,35 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+.vite/
+
+# Cloudflare Wrangler Local State, Logs & Local KV/R2 Databases
+.wrangler/
+wrangler.local.toml
+wrangler.*.local.toml
+
+# Environment Variables & Secrets (NEVER commit)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+
+# Keys, Certificates, Tokens & Secret Files
+*.local.ts
+*.local.json
+*secret*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+.npmrc
+
+# OS & Editor Metadata
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*

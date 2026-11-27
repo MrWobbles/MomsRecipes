@@ -1,0 +1,220 @@
+@use "../base/tokens" as *;
+
+/* ==========================================================================
+   Mom's Recipes — Cooking For Engineers Horizontal Flow-Table Component
+   Models the exact green-bordered matrix where ingredients sit on the left
+   and step actions span vertically across the rows they combine to the right.
+   ========================================================================== */
+
+.mr-flow-card {
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-cream);
+  border: 2px solid var(--color-border-flow);
+  padding: clamp(1rem, 0.75rem + 1.5vw, 1.75rem);
+  box-shadow: var(--shadow-md);
+
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    margin-bottom: 1.1rem;
+    padding-bottom: 0.9rem;
+    border-bottom: 1.5px dashed var(--color-surface-sage-deep);
+  }
+
+  &__title {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-family: var(--font-heading);
+    font-size: var(--text-md);
+    font-weight: 700;
+    color: var(--color-text-sage);
+  }
+
+  &__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  &__scale-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: var(--radius-btn);
+    background-color: var(--color-surface-default);
+    border: 1.5px solid var(--color-border-flow);
+  }
+
+  &__scale-btn {
+    min-width: 2.5rem;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.65rem;
+    border-radius: var(--radius-btn);
+    font-family: var(--font-heading);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--color-text-primary);
+    transition: background-color var(--dur-fast) var(--ease-out);
+
+    &:hover {
+      background-color: var(--color-surface-sage);
+    }
+
+    &[aria-pressed="true"] {
+      background-color: var(--color-text-sage);
+      color: var(--color-text-inverse);
+    }
+  }
+
+  &__hint {
+    margin-top: 0.85rem;
+    font-size: var(--text-xs);
+    color: var(--color-text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+}
+
+.mr-flow-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 6px;
+}
+
+.mr-flow-table {
+  width: 100%;
+  min-width: 34rem;
+  border-collapse: collapse;
+  background-color: var(--color-surface-cream);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  font-size: clamp(0.95rem, 0.9rem + 0.25vw, 1.08rem);
+  line-height: 1.38;
+  border: 2.5px solid var(--color-border-flow);
+
+  th,
+  td {
+    border: 2px solid var(--color-border-flow);
+    padding: 0.65rem 0.9rem;
+    vertical-align: middle;
+  }
+
+  &__prep {
+    text-align: center;
+    font-family: var(--font-heading);
+    font-weight: 600;
+    background-color: #f4faef;
+    color: var(--color-text-primary);
+    letter-spacing: -0.01em;
+  }
+
+  &__ing {
+    text-align: left;
+    font-weight: 600;
+    width: 44%;
+    background-color: var(--color-surface-cream);
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out);
+
+    &:hover {
+      background-color: #f2f9ec;
+    }
+
+    &--checked {
+      text-decoration: line-through;
+      color: var(--color-text-muted);
+      background-color: #eef5e9;
+    }
+  }
+
+  &__ing-inner {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+  }
+
+  &__check {
+    flex: none;
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: var(--color-text-sage);
+    cursor: pointer;
+  }
+
+  &__qty {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    color: var(--color-text-primary);
+  }
+
+  &__metric {
+    color: var(--color-text-secondary);
+    font-weight: 500;
+  }
+
+  &__action {
+    text-align: center;
+    font-family: var(--font-heading);
+    font-weight: 600;
+    background-color: var(--color-surface-cream);
+    color: var(--color-text-primary);
+    min-width: 4.5rem;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out);
+
+    &:hover {
+      background-color: var(--color-surface-peach);
+    }
+
+    &--highlight,
+    &[aria-pressed="true"] {
+      background-color: var(--color-surface-sage);
+      color: var(--color-text-primary);
+      box-shadow: inset 0 0 0 2px var(--color-text-sage);
+    }
+
+    strong {
+      display: block;
+      font-size: 1.02em;
+    }
+
+    small {
+      display: block;
+      margin-top: 0.2rem;
+      font-family: var(--font-body);
+      font-size: var(--text-xs);
+      font-weight: 600;
+      color: var(--color-text-secondary);
+      white-space: pre-line;
+    }
+  }
+
+  &__spacer {
+    background-color: var(--color-surface-cream);
+  }
+}
+
+@media print {
+  .mr-header,
+  .mr-footer,
+  .mr-flow-card__toolbar,
+  .mr-flow-card__hint,
+  .mr-enrol {
+    display: none !important;
+  }
+
+  .mr-flow-card {
+    border: 2px solid #2e5a2b;
+    box-shadow: none;
+    padding: 0;
+  }
+}

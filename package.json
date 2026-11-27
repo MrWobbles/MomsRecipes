@@ -1,0 +1,25 @@
+{
+  "name": "moms-recipes",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mom's Recipes — Heirloom family recipes formatted in the Cooking For Engineers flow-table notation, built on Vite 6, Strict TypeScript, Dart Sass SMACSS/BEM, Zod v4, and Cloudflare Workers.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
+    "@types/node": "^22.13.4",
+    "sass-embedded": "^1.85.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "wrangler": "^4.0.0"
+  }
+}

@@ -1,0 +1,10 @@
+JWT_SECRET=replace-with-32-plus-byte-random-hex
+SIGNUP_INVITE_CODE=replace-with-invite-code
+SUPERADMIN_EMAILS=admin@momsrecipebox.org
+AGENT_API_KEY=replace-with-random-key
+APPROVAL_SIGNING_SECRET=replace-with-hmac-secret
+# Optional notifications / email:
+RESEND_API_KEY=
+NTFY_TOPIC_URL=
+INQUIRY_FROM_EMAIL="Mom's Recipes <hello@momsrecipebox.org>"
+INQUIRY_TO_EMAIL="hello@momsrecipebox.org"

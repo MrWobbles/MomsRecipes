@@ -1,0 +1,34 @@
+name = "moms-recipes"
+main = "worker/index.ts"
+compatibility_date = "2026-11-13"
+keep_vars = true
+
+# Custom domain routing:
+routes = [
+  { pattern = "momsrecipebox.org", custom_domain = true },
+  { pattern = "www.momsrecipebox.org", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/media/*", "/robots.txt", "/sitemap.xml", "/admin*", "/assets/admin-*"]
+
+# Provision namespaces via CLI and replace placeholder IDs:
+[[kv_namespaces]]
+binding = "USERS_KV"
+id = "0db581fe08264b2ebcc3620fc0652be6"
+
+[[kv_namespaces]]
+binding = "TENANTS_KV"
+id = "d450fa6253244770aea4d96da9152964"
+
+# Provision buckets via CLI:
+[[r2_buckets]]
+binding = "BACKUPS_R2"
+bucket_name = "moms-recipes-backups-r2"
+
+[[r2_buckets]]
+binding = "MEDIA_R2"
+bucket_name = "moms-recipes-media-r2"
