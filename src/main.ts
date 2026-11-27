@@ -2,6 +2,7 @@ import "./scss/styles.scss";
 import { mountFooter } from "./components/Footer.js";
 import { mountHeader } from "./components/Header.js";
 import { SITE_CONFIG } from "./configs/siteConfig.js";
+import { mountAdminPage, renderAdminPageShell } from "./pages/AdminPage.js";
 import { mountHomePage, renderHomePage } from "./pages/HomePage.js";
 import {
   mountContactPage,
@@ -17,39 +18,41 @@ import {
   renderRecipeDetailPage,
 } from "./pages/RecipeDetailPage.js";
 import { mountRecipesPage, renderRecipesPage } from "./pages/RecipesPage.js";
+import { fetchAllRecipes } from "./services/apiClient.js";
+import type { SiteConfig } from "./types/recipe.js";
 import { detectRoute } from "./utils/routing.js";
 
-function bootstrapApp(): void {
-  const route = detectRoute();
-  mountHeader(SITE_CONFIG, route);
-  mountFooter(SITE_CONFIG);
-
+function renderRouteWithConfig(route: ReturnType<typeof detectRoute>, config: SiteConfig): void {
   const mainEl = document.getElementById("page-content");
   if (!mainEl) return;
 
   switch (route) {
     case "home":
-      mainEl.innerHTML = renderHomePage(SITE_CONFIG);
-      mountHomePage(SITE_CONFIG);
+      mainEl.innerHTML = renderHomePage(config);
+      mountHomePage(config);
       break;
     case "recipes":
-      mainEl.innerHTML = renderRecipesPage(SITE_CONFIG);
+      mainEl.innerHTML = renderRecipesPage(config);
       mountRecipesPage();
       break;
     case "recipe":
-      mainEl.innerHTML = renderRecipeDetailPage(SITE_CONFIG);
-      mountRecipeDetailPage(SITE_CONFIG);
+      mainEl.innerHTML = renderRecipeDetailPage(config);
+      mountRecipeDetailPage(config);
       break;
     case "about":
-      mainEl.innerHTML = renderAboutPage(SITE_CONFIG);
+      mainEl.innerHTML = renderAboutPage(config);
       break;
     case "submit":
-      mainEl.innerHTML = renderSubmitGuidePage(SITE_CONFIG);
-      mountSubmitGuidePage(SITE_CONFIG);
+      mainEl.innerHTML = renderSubmitGuidePage(config);
+      mountSubmitGuidePage(config);
       break;
     case "contact":
-      mainEl.innerHTML = renderContactPage(SITE_CONFIG);
+      mainEl.innerHTML = renderContactPage(config);
       mountContactPage();
+      break;
+    case "admin":
+      mainEl.innerHTML = renderAdminPageShell();
+      void mountAdminPage();
       break;
     case "privacy":
       mainEl.innerHTML = renderLegalPage("privacy");
@@ -64,8 +67,31 @@ function bootstrapApp(): void {
   }
 }
 
+async function bootstrapApp(): Promise<void> {
+  const route = detectRoute();
+  mountHeader(SITE_CONFIG, route);
+  mountFooter(SITE_CONFIG);
+
+  // Render immediately with seed config for zero layout shift
+  renderRouteWithConfig(route, SITE_CONFIG);
+
+  // For recipe-display routes, hydrate any custom recipes stored in Cloudflare KV
+  if (route === "home" || route === "recipes" || route === "recipe") {
+    const { recipes, customSlugs } = await fetchAllRecipes();
+    if (customSlugs.length > 0) {
+      const mergedConfig: SiteConfig = {
+        ...SITE_CONFIG,
+        recipes,
+      };
+      renderRouteWithConfig(route, mergedConfig);
+    }
+  }
+}
+
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", bootstrapApp);
+  document.addEventListener("DOMContentLoaded", () => {
+    void bootstrapApp();
+  });
 } else {
-  bootstrapApp();
+  void bootstrapApp();
 }

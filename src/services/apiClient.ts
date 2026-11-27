@@ -1,21 +1,266 @@
+import { SITE_CONFIG } from "../configs/siteConfig.js";
 import {
+  BulkRecipesImportSchema,
   ContactInquirySchema,
   NewsletterSubscribeSchema,
+  RecipeItemSchema,
+  type AdminLoginPayload,
   type ContactInquiryPayload,
   type NewsletterSubscribePayload,
 } from "../schemas/recipeSchema.js";
+import type { RecipeItem } from "../types/recipe.js";
 
 export interface ApiResult {
   readonly ok: boolean;
   readonly message: string;
 }
 
-export async function submitContactInquiry(payload: ContactInquiryPayload): Promise<ApiResult> {
+export interface SessionStatus {
+  readonly authenticated: boolean;
+  readonly email?: string;
+}
+
+const LOCAL_CUSTOM_RECIPES_KEY = "mr_local_custom_recipes_v1";
+const LOCAL_ADMIN_SESSION_KEY = "mr_local_admin_session_v1";
+
+function getLocalCustomRecipes(): RecipeItem[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_CUSTOM_RECIPES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => RecipeItemSchema.safeParse(item))
+      .filter((r) => r.success)
+      .map((r) => r.data);
+  } catch {
+    return [];
+  }
+}
+
+function setLocalCustomRecipes(recipes: readonly RecipeItem[]): void {
+  try {
+    window.localStorage.setItem(LOCAL_CUSTOM_RECIPES_KEY, JSON.stringify(recipes));
+  } catch {
+    // Ignore storage limit errors
+  }
+}
+
+export async function fetchAllRecipes(): Promise<{
+  readonly recipes: readonly RecipeItem[];
+  readonly customSlugs: readonly string[];
+}> {
+  try {
+    const res = await fetch("/api/recipes", {
+      headers: { Accept: "application/json" },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        recipes?: RecipeItem[];
+        customSlugs?: string[];
+      };
+      if (Array.isArray(data.recipes) && data.recipes.length > 0) {
+        return {
+          recipes: data.recipes,
+          customSlugs: data.customSlugs ?? [],
+        };
+      }
+    }
+  } catch {
+    // Fallback to localStorage + seed config when running pure Vite dev server
+  }
+  const localCustom = getLocalCustomRecipes();
+  const bySlug = new Map<string, RecipeItem>();
+  for (const r of localCustom) bySlug.set(r.slug, r);
+  for (const r of SITE_CONFIG.recipes) {
+    if (!bySlug.has(r.slug)) bySlug.set(r.slug, r);
+  }
+  return {
+    recipes: Array.from(bySlug.values()),
+    customSlugs: localCustom.map((r) => r.slug),
+  };
+}
+
+export async function checkAdminSession(): Promise<SessionStatus> {
+  try {
+    const res = await fetch("/api/auth/session", { credentials: "same-origin" });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        authenticated?: boolean;
+        email?: string;
+      };
+      return {
+        authenticated: Boolean(data.authenticated),
+        email: data.email,
+      };
+    }
+  } catch {
+    // Vite dev fallback
+  }
+  try {
+    const localEmail = window.sessionStorage.getItem(LOCAL_ADMIN_SESSION_KEY);
+    if (localEmail) {
+      return { authenticated: true, email: localEmail };
+    }
+  } catch {
+    // Ignore
+  }
+  return { authenticated: false };
+}
+
+export async function loginAdmin(payload: AdminLoginPayload): Promise<ApiResult> {
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as { ok?: boolean; message?: string };
+    return {
+      ok: Boolean(res.ok && data.ok),
+      message: data.message ?? (res.ok ? "Signed in!" : "Sign-in failed."),
+    };
+  } catch {
+    // Local Vite dev fallback
+    if (payload.password === "moms-kitchen-2026") {
+      try {
+        window.sessionStorage.setItem(LOCAL_ADMIN_SESSION_KEY, payload.email);
+      } catch {
+        // Ignore
+      }
+      return { ok: true, message: "Signed in (local dev session)." };
+    }
+    return { ok: false, message: "Invalid Kitchen Access Code." };
+  }
+}
+
+export async function logoutAdmin(): Promise<void> {
+  try {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+  } catch {
+    // Ignore
+  }
+  try {
+    window.sessionStorage.removeItem(LOCAL_ADMIN_SESSION_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function saveSingleRecipe(recipe: unknown): Promise<ApiResult> {
+  const parsed = RecipeItemSchema.safeParse(recipe);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return {
+      ok: false,
+      message: `${first?.path.join(".") || "recipe"}: ${first?.message ?? "Invalid recipe."}`,
+    };
+  }
+  try {
+    const res = await fetch("/api/recipes", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(parsed.data),
+    });
+    const data = (await res.json()) as { ok?: boolean; message?: string };
+    if (res.ok && data.ok) {
+      return { ok: true, message: data.message ?? "Saved recipe!" };
+    }
+    return { ok: false, message: data.message ?? "Failed to save recipe." };
+  } catch {
+    const existing = getLocalCustomRecipes().filter(
+      (r) => r.slug !== parsed.data.slug,
+    );
+    setLocalCustomRecipes([parsed.data, ...existing]);
+    return {
+      ok: true,
+      message: `Saved "${parsed.data.title}" to local recipe store.`,
+    };
+  }
+}
+
+export async function bulkImportRecipes(rawJsonText: string): Promise<ApiResult> {
+  let rawObj: unknown;
+  try {
+    rawObj = JSON.parse(rawJsonText);
+  } catch {
+    return {
+      ok: false,
+      message: "Invalid JSON syntax — check for missing quotes or trailing commas.",
+    };
+  }
+  const parsed = BulkRecipesImportSchema.safeParse(rawObj);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return {
+      ok: false,
+      message: `Validation error at ${first?.path.join(".") || "root"}: ${
+        first?.message ?? "Invalid schema."
+      }`,
+    };
+  }
+
+  try {
+    const res = await fetch("/api/recipes/bulk", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(rawObj),
+    });
+    const data = (await res.json()) as { ok?: boolean; message?: string };
+    if (res.ok && data.ok) {
+      return { ok: true, message: data.message ?? "Imported recipes!" };
+    }
+    return { ok: false, message: data.message ?? "Bulk import failed." };
+  } catch {
+    const list: readonly RecipeItem[] = Array.isArray(parsed.data)
+      ? parsed.data
+      : "recipes" in parsed.data
+        ? parsed.data.recipes
+        : [parsed.data];
+    const existing = getLocalCustomRecipes();
+    const map = new Map<string, RecipeItem>();
+    for (const r of list) map.set(r.slug, r);
+    for (const r of existing) if (!map.has(r.slug)) map.set(r.slug, r);
+    setLocalCustomRecipes(Array.from(map.values()));
+    return {
+      ok: true,
+      message: `Imported ${list.length} recipe(s) into local store.`,
+    };
+  }
+}
+
+export async function deleteCustomRecipe(slug: string): Promise<ApiResult> {
+  try {
+    const res = await fetch(`/api/recipes?slug=${encodeURIComponent(slug)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+    const data = (await res.json()) as { ok?: boolean; message?: string };
+    if (res.ok && data.ok) {
+      return { ok: true, message: data.message ?? "Deleted recipe." };
+    }
+  } catch {
+    // Fallback
+  }
+  setLocalCustomRecipes(getLocalCustomRecipes().filter((r) => r.slug !== slug));
+  return { ok: true, message: `Deleted "${slug}".` };
+}
+
+export async function submitContactInquiry(
+  payload: ContactInquiryPayload,
+): Promise<ApiResult> {
   const parsed = ContactInquirySchema.safeParse(payload);
   if (!parsed.success) {
     return {
       ok: false,
-      message: parsed.error.issues[0]?.message ?? "Please check the highlighted fields.",
+      message:
+        parsed.error.issues[0]?.message ?? "Please check the highlighted fields.",
     };
   }
   try {
@@ -34,7 +279,7 @@ export async function submitContactInquiry(payload: ContactInquiryPayload): Prom
       };
     }
   } catch {
-    // Fallback for Vite static preview when Worker is not running
+    // Fallback
   }
   return {
     ok: true,
@@ -42,12 +287,15 @@ export async function submitContactInquiry(payload: ContactInquiryPayload): Prom
   };
 }
 
-export async function submitNewsletter(payload: NewsletterSubscribePayload): Promise<ApiResult> {
+export async function submitNewsletter(
+  payload: NewsletterSubscribePayload,
+): Promise<ApiResult> {
   const parsed = NewsletterSubscribeSchema.safeParse(payload);
   if (!parsed.success) {
     return {
       ok: false,
-      message: parsed.error.issues[0]?.message ?? "Please enter a valid email address.",
+      message:
+        parsed.error.issues[0]?.message ?? "Please enter a valid email address.",
     };
   }
   try {
@@ -60,14 +308,17 @@ export async function submitNewsletter(payload: NewsletterSubscribePayload): Pro
       const data = (await res.json()) as { message?: string };
       return {
         ok: true,
-        message: data.message ?? "You're on the list! Mom's Sunday flow-table recipe arrives every Friday.",
+        message:
+          data.message ??
+          "You're on the list! Mom's Sunday flow-table recipe arrives every Friday.",
       };
     }
   } catch {
-    // Fallback for local Vite dev server
+    // Fallback
   }
   return {
     ok: true,
-    message: "You're on the list! Mom's Sunday flow-table recipe arrives every Friday.",
+    message:
+      "You're on the list! Mom's Sunday flow-table recipe arrives every Friday.",
   };
 }

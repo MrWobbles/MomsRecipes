@@ -62,7 +62,7 @@ export function renderFooter(config: SiteConfig): string {
 
       <div class="mr-footer__bottom">
         <p>&copy; ${year} ${esc(config.siteName)}. Built with love &amp; green-bordered flow tables.</p>
-        <p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/404.html">404</a></p>
+        <p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/admin.html">Kitchen Login</a></p>
       </div>
     </div>
   `;

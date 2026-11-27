@@ -4,6 +4,14 @@ export interface JwtPayload {
   readonly exp: number;
 }
 
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 function base64UrlToBytes(input: string): Uint8Array {
   const padded = input.replace(/-/g, "+").replace(/_/g, "/");
   const padLen = (4 - (padded.length % 4)) % 4;
@@ -13,6 +21,29 @@ function base64UrlToBytes(input: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+export async function signHs256Jwt(
+  payload: JwtPayload,
+  secret: string,
+): Promise<string> {
+  const encoder = new TextEncoder();
+  const headerB64 = bytesToBase64Url(
+    encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })),
+  );
+  const payloadB64 = bytesToBase64Url(encoder.encode(JSON.stringify(payload)));
+  const data = encoder.encode(`${headerB64}.${payloadB64}`);
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuffer = await crypto.subtle.sign("HMAC", key, data);
+  const sigB64 = bytesToBase64Url(new Uint8Array(sigBuffer));
+  return `${headerB64}.${payloadB64}.${sigB64}`;
 }
 
 export async function verifyHs256Jwt(

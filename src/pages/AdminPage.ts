@@ -1,0 +1,779 @@
+import { renderFlowTableGridHtml } from "../components/RecipeFlowTable.js";
+import {
+  bulkImportRecipes,
+  checkAdminSession,
+  deleteCustomRecipe,
+  fetchAllRecipes,
+  loginAdmin,
+  logoutAdmin,
+  saveSingleRecipe,
+} from "../services/apiClient.js";
+import type {
+  FlowActionCell,
+  FlowIngredientRow,
+  FlowTableMatrix,
+  RecipeCategory,
+  RecipeDifficulty,
+  RecipeItem,
+} from "../types/recipe.js";
+import { esc } from "../utils/sanitize.js";
+import { showToast } from "../utils/seoMeta.js";
+
+interface BuilderIngredientDraft {
+  amountText: string;
+  metricText: string;
+  item: string;
+}
+
+interface BuilderActionDraft {
+  columnIndex: number;
+  startRow: number;
+  endRow: number;
+  verb: string;
+  detail: string;
+}
+
+const SAMPLE_BULK_JSON = JSON.stringify(
+  [
+    {
+      slug: "snickerdoodle-skillet-cookies",
+      title: "Mom's Cinnamon-Sugar Snickerdoodles",
+      subtitle:
+        "Tangy cream of tartar cookies rolled in cinnamon sugar and baked until puffy with crackled tops.",
+      category: "baking",
+      categoryLabel: "Baking & Cookies",
+      difficulty: "easy",
+      difficultyLabel: "Easy · 30m",
+      tone: "peach",
+      prepMinutes: 15,
+      cookMinutes: 12,
+      totalTimeLabel: "27m total",
+      servings: "24 cookies",
+      cookName: "Mom (Evelyn)",
+      handwrittenTag: "Don't skip the cream of tartar!",
+      highlights: [
+        "Cream of tartar gives snickerdoodles their signature tangy chew",
+        "Pull from the oven at 10 minutes while centers still look soft",
+      ],
+      beforeYouStart: "Soften butter for 45 minutes on the counter before creaming.",
+      flowTable: {
+        prepBanners: [
+          "Line 2 baking sheets with parchment paper",
+          "Preheat oven to 375°F (190°C)",
+        ],
+        columnCount: 4,
+        ingredients: [
+          {
+            id: "sn-butter",
+            amountText: "1 cup",
+            baseAmount: 1,
+            unit: "cup",
+            metricText: "225 g",
+            baseMetric: 225,
+            metricUnit: "g",
+            item: "unsalted butter, softened + 1.5 cups (300 g) sugar",
+          },
+          {
+            id: "sn-eggs",
+            amountText: "2 large",
+            baseAmount: 2,
+            unit: "large",
+            metricText: "100 g",
+            item: "eggs & 2 tsp. vanilla extract",
+          },
+          {
+            id: "sn-dry",
+            amountText: "2.75 cups",
+            baseAmount: 2.75,
+            unit: "cups",
+            metricText: "345 g",
+            item: "all-purpose flour, 2 tsp. cream of tartar, 1 tsp. baking soda & 1/2 tsp. salt",
+          },
+          {
+            id: "sn-coat",
+            amountText: "1/3 cup",
+            baseAmount: 0.33,
+            unit: "cup",
+            metricText: "65 g",
+            item: "granulated sugar + 1.5 Tbs ground cinnamon",
+          },
+        ],
+        actions: [
+          {
+            id: "sn-a1",
+            columnIndex: 0,
+            startRow: 0,
+            endRow: 1,
+            verb: "cream",
+            detail: "3 min\nfluffy",
+          },
+          {
+            id: "sn-a2",
+            columnIndex: 1,
+            startRow: 0,
+            endRow: 2,
+            verb: "fold dough",
+          },
+          {
+            id: "sn-a3",
+            columnIndex: 2,
+            startRow: 0,
+            endRow: 3,
+            verb: "roll balls in cinnamon sugar",
+          },
+          {
+            id: "sn-a4",
+            columnIndex: 3,
+            startRow: 0,
+            endRow: 3,
+            verb: "bake",
+            detail: "375°F\n10–11 min",
+          },
+        ],
+      },
+    },
+  ],
+  null,
+  2,
+);
+
+function renderLoginGateHtml(): string {
+  return `
+    <section class="mr-phead mr-phead--center" aria-labelledby="login-title">
+      <div class="mr-container">
+        <div class="mr-phead__inner">
+          <p class="mr-note">Private Family Kitchen Access</p>
+          <h1 id="login-title">Sign in to Mom's <span class="mr-hl">R</span>ecipe Studio</h1>
+          <p class="mr-phead__lede">
+            Add individual flow-table recipes visually or bulk-import JSON arrays into the recipe box.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="mr-section mr-section--tight" aria-label="Admin Sign In">
+      <div class="mr-container">
+        <form class="mr-admin-login" id="admin-login-form" novalidate>
+          <div class="mr-field">
+            <label class="mr-field__label" for="admin-email">Kitchen Admin Email</label>
+            <input class="mr-input" id="admin-email" type="email" name="email" placeholder="admin@momsrecipebox.org" autocomplete="username" required />
+          </div>
+          <div class="mr-field">
+            <label class="mr-field__label" for="admin-pass">Kitchen Access Code</label>
+            <input class="mr-input" id="admin-pass" type="password" name="password" placeholder="Enter access code" autocomplete="current-password" required />
+          </div>
+          <button class="mr-btn mr-btn--primary mr-btn--block" type="submit">Unlock Recipe Studio</button>
+          <p class="mr-form-note" id="admin-login-status" role="alert" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  `;
+}
+
+function renderStudioDashboardHtml(email: string): string {
+  return `
+    <section class="mr-phead" aria-labelledby="studio-title">
+      <div class="mr-container">
+        <div class="mr-admin-bar">
+          <span class="mr-admin-bar__user">✓ Signed in to Mom's Recipe Studio as <strong>${esc(email)}</strong></span>
+          <div class="mr-admin-bar__actions">
+            <a class="mr-btn mr-btn--soft mr-btn--sm" href="/recipes.html">View Live Recipe Box</a>
+            <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" id="admin-logout-btn">Sign Out</button>
+          </div>
+        </div>
+        <div class="mr-phead__inner">
+          <h1 id="studio-title">Kitchen <span class="mr-hl">R</span>ecipe Studio</h1>
+          <p class="mr-phead__lede">
+            Build a single horizontal flow-table recipe with live preview, or bulk-import/export JSON recipes directly into Cloudflare KV.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="mr-section mr-section--tight" aria-label="Recipe Studio Tools">
+      <div class="mr-container">
+        <div class="mr-tabs" role="tablist" aria-label="Studio modes" style="margin-bottom: 1.5rem;">
+          <button role="tab" id="st-single" aria-selected="true" aria-controls="sp-single">1. Visual Single Recipe Builder</button>
+          <button role="tab" id="st-bulk" aria-selected="false" aria-controls="sp-bulk" tabindex="-1">2. Bulk JSON Import / Export</button>
+          <button role="tab" id="st-manage" aria-selected="false" aria-controls="sp-manage" tabindex="-1">3. Manage Recipes</button>
+        </div>
+
+        <!-- TAB 1: SINGLE VISUAL BUILDER -->
+        <div class="mr-admin-panel" id="sp-single" role="tabpanel" aria-labelledby="st-single">
+          <form id="single-recipe-form" novalidate>
+            <h2 style="margin-bottom: 1rem;">Recipe Details</h2>
+            <div class="mr-admin-grid mr-admin-grid--3">
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-title">Recipe Title</label>
+                <input class="mr-input" id="b-title" name="title" value="Mom's Lemon Blueberry Loaf" required />
+              </div>
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-slug">URL Slug (kebab-case)</label>
+                <input class="mr-input" id="b-slug" name="slug" value="lemon-blueberry-loaf" required />
+              </div>
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-cook">Family Cook Name</label>
+                <input class="mr-input" id="b-cook" name="cookName" value="Mom (Evelyn)" required />
+              </div>
+            </div>
+
+            <div class="mr-admin-grid mr-admin-grid--3" style="margin-top: 1rem;">
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-cat">Category</label>
+                <select class="mr-select" id="b-cat" name="category">
+                  <option value="baking">Baking &amp; Desserts</option>
+                  <option value="mains">Mains &amp; Pasta</option>
+                  <option value="soups">Soups &amp; Stews</option>
+                  <option value="sides">Sides &amp; Breads</option>
+                </select>
+              </div>
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-diff">Difficulty</label>
+                <select class="mr-select" id="b-diff" name="difficulty">
+                  <option value="easy">Easy weeknight</option>
+                  <option value="weekend">Weekend project</option>
+                  <option value="heirloom">Holiday heirloom</option>
+                </select>
+              </div>
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-servings">Yield / Pan Size</label>
+                <input class="mr-input" id="b-servings" name="servings" value="10 slices (9×5-in loaf)" />
+              </div>
+            </div>
+
+            <div class="mr-admin-grid mr-admin-grid--3" style="margin-top: 1rem;">
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-prep">Prep Minutes</label>
+                <input class="mr-input" id="b-prep" name="prepMinutes" type="number" min="0" value="15" />
+              </div>
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-cook-min">Cook Minutes</label>
+                <input class="mr-input" id="b-cook-min" name="cookMinutes" type="number" min="0" value="50" />
+              </div>
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-image">Photo URL</label>
+                <input class="mr-input" id="b-image" name="heroImageUrl" value="https://images.pexels.com/photos/45202/brownie-dessert-cake-sweet-45202.jpeg?auto=compress&cs=tinysrgb&w=900&h=640&fit=crop" />
+              </div>
+            </div>
+
+            <div class="mr-field" style="margin-top: 1rem;">
+              <label class="mr-field__label" for="b-subtitle">Short Summary / Subtitle</label>
+              <input class="mr-input" id="b-subtitle" name="subtitle" value="Bright lemon zest rubbed into sugar, folded with Greek yogurt and fresh blueberries in a single flow table." required />
+            </div>
+
+            <div class="mr-field" style="margin-top: 1rem;">
+              <label class="mr-field__label" for="b-banners">Top Preparation Banners (one per line — spans full table width)</label>
+              <textarea class="mr-textarea" id="b-banners" style="min-height: 4.5rem;">Butter and flour a 9x5-in loaf pan
+Preheat oven to 350°F (175°C)</textarea>
+            </div>
+
+            <!-- INGREDIENT ROWS -->
+            <div class="mr-builder-section">
+              <div class="mr-builder-section__head">
+                <div>
+                  <h3>Left-Side Ingredient Rows</h3>
+                  <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Each row gets a row number (Row 1, Row 2, …) that action columns on the right can span across.</p>
+                </div>
+                <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-ing-row-btn">+ Add Ingredient Row</button>
+              </div>
+              <div class="mr-builder-rows" id="builder-ing-list"></div>
+            </div>
+
+            <!-- ACTION STEP COLUMNS -->
+            <div class="mr-builder-section">
+              <div class="mr-builder-section__head">
+                <div>
+                  <h3>Right-Side Action Step Cells (Row-Spanning Columns)</h3>
+                  <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Choose which Column (1, 2, 3…) and which Ingredient Rows (Start Row → End Row) each action spans.</p>
+                </div>
+                <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-act-row-btn">+ Add Action Cell</button>
+              </div>
+              <div class="mr-builder-rows" id="builder-act-list"></div>
+            </div>
+
+            <!-- LIVE FLOW TABLE PREVIEW -->
+            <div class="mr-builder-section">
+              <h3 style="margin-bottom: 0.75rem;">Live Green Flow-Table Preview</h3>
+              <div class="mr-flow-card">
+                <div class="mr-flow-wrap" id="builder-live-preview"></div>
+              </div>
+            </div>
+
+            <div style="margin-top: 1.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem;">
+              <button class="mr-btn mr-btn--primary" type="submit">Save Recipe to Live Site</button>
+              <p class="mr-form-note" id="single-save-status" role="status" aria-live="polite"></p>
+            </div>
+          </form>
+        </div>
+
+        <!-- TAB 2: BULK JSON IMPORT / EXPORT -->
+        <div class="mr-admin-panel" id="sp-bulk" role="tabpanel" aria-labelledby="st-bulk" hidden>
+          <div class="mr-builder-section__head">
+            <div>
+              <h2>Bulk JSON Import &amp; Export</h2>
+              <p style="font-size: var(--text-sm); color: var(--color-text-secondary);">
+                Paste a single recipe object, an array of recipes <code>[ { ... }, { ... } ]</code>, or upload a <code>.json</code> file.
+              </p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+              <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="bulk-load-sample-btn">Load Sample JSON</button>
+              <label class="mr-btn mr-btn--soft mr-btn--sm" for="bulk-file-input" style="cursor: pointer;">
+                Upload .json File
+                <input id="bulk-file-input" type="file" accept="application/json,.json" hidden />
+              </label>
+              <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" id="bulk-export-all-btn">Download All Live Recipes (.json)</button>
+            </div>
+          </div>
+
+          <div class="mr-field" style="margin-top: 1rem;">
+            <label class="mr-field__label" for="bulk-json-textarea">Recipe JSON Payload</label>
+            <textarea class="mr-textarea mr-json-editor" id="bulk-json-textarea" spellcheck="false">${esc(SAMPLE_BULK_JSON)}</textarea>
+          </div>
+
+          <div style="margin-top: 1.25rem; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem;">
+            <button class="mr-btn mr-btn--primary" type="button" id="bulk-import-btn">Validate &amp; Import JSON Recipes</button>
+            <p class="mr-form-note" id="bulk-import-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <!-- TAB 3: MANAGE RECIPES -->
+        <div class="mr-admin-panel" id="sp-manage" role="tabpanel" aria-labelledby="st-manage" hidden>
+          <h2 style="margin-bottom: 0.75rem;">Live Recipes in Recipe Box</h2>
+          <p style="font-size: var(--text-sm); color: var(--color-text-secondary); margin-bottom: 1.25rem;">
+            Custom recipes added via the visual builder or bulk JSON can be opened, exported, or removed below.
+          </p>
+          <div class="mr-admin-list" id="admin-recipe-list"></div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+export function renderAdminPageShell(): string {
+  return `<div id="admin-root" class="mr-container" style="padding-block: 3rem;"><p>Checking kitchen session…</p></div>`;
+}
+
+export async function mountAdminPage(): Promise<void> {
+  const mainEl = document.getElementById("page-content");
+  if (!mainEl) return;
+
+  const session = await checkAdminSession();
+  if (!session.authenticated) {
+    mainEl.innerHTML = renderLoginGateHtml();
+    const form = document.getElementById("admin-login-form") as HTMLFormElement | null;
+    const emailEl = document.getElementById("admin-email") as HTMLInputElement | null;
+    const passEl = document.getElementById("admin-pass") as HTMLInputElement | null;
+    const statusEl = document.getElementById("admin-login-status");
+
+    form?.addEventListener("submit", async (e: SubmitEvent) => {
+      e.preventDefault();
+      if (!emailEl || !passEl) return;
+      const res = await loginAdmin({
+        email: emailEl.value.trim(),
+        password: passEl.value,
+      });
+      if (statusEl) {
+        statusEl.className = `mr-form-note ${res.ok ? "mr-form-note--ok" : "mr-form-note--err"}`;
+        statusEl.textContent = res.message;
+      }
+      if (res.ok) {
+        showToast("Welcome to Mom's Recipe Studio!");
+        await mountAdminPage();
+      }
+    });
+    return;
+  }
+
+  mainEl.innerHTML = renderStudioDashboardHtml(session.email ?? "admin@momsrecipebox.org");
+
+  // Sign out
+  document.getElementById("admin-logout-btn")?.addEventListener("click", async () => {
+    await logoutAdmin();
+    showToast("Signed out of Recipe Studio.");
+    await mountAdminPage();
+  });
+
+  // Studio tabs
+  const tablist = mainEl.querySelector<HTMLElement>('[role="tablist"][aria-label="Studio modes"]');
+  if (tablist) {
+    const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const panels = Array.from(mainEl.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((t) => {
+          const on = t === tab;
+          t.setAttribute("aria-selected", String(on));
+          t.tabIndex = on ? 0 : -1;
+        });
+        const targetId = tab.getAttribute("aria-controls");
+        panels.forEach((p) => {
+          p.hidden = p.id !== targetId;
+        });
+      });
+    });
+  }
+
+  // State for Visual Single Recipe Builder
+  const ingDrafts: BuilderIngredientDraft[] = [
+    { amountText: "1 cup", metricText: "200 g", item: "granulated sugar + zest of 2 lemons" },
+    { amountText: "1/2 cup", metricText: "120 g", item: "plain Greek yogurt, 2 large eggs & 1/3 cup olive oil" },
+    { amountText: "1.5 cups", metricText: "190 g", item: "all-purpose flour, 1.5 tsp. baking powder & 1/2 tsp. salt" },
+    { amountText: "1.5 cups", metricText: "210 g", item: "fresh blueberries tossed with 1 tsp. flour" },
+  ];
+
+  const actDrafts: BuilderActionDraft[] = [
+    { columnIndex: 1, startRow: 1, endRow: 1, verb: "rub zest", detail: "fragrant" },
+    { columnIndex: 2, startRow: 1, endRow: 2, verb: "whisk wet", detail: "smooth" },
+    { columnIndex: 3, startRow: 1, endRow: 4, verb: "fold gently", detail: "" },
+    { columnIndex: 4, startRow: 1, endRow: 4, verb: "bake", detail: "350°F\n50–55 min" },
+  ];
+
+  const ingListEl = document.getElementById("builder-ing-list");
+  const actListEl = document.getElementById("builder-act-list");
+  const previewEl = document.getElementById("builder-live-preview");
+  const bannersEl = document.getElementById("b-banners") as HTMLTextAreaElement | null;
+  const titleInput = document.getElementById("b-title") as HTMLInputElement | null;
+  const slugInput = document.getElementById("b-slug") as HTMLInputElement | null;
+
+  titleInput?.addEventListener("input", () => {
+    if (slugInput) {
+      slugInput.value = titleInput.value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+    }
+  });
+
+  const buildCurrentMatrix = (): FlowTableMatrix => {
+    const banners = (bannersEl?.value ?? "")
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const ingredients: FlowIngredientRow[] = ingDrafts.map((d, idx) => ({
+      id: `ing-${idx + 1}`,
+      amountText: d.amountText.trim() || "1 unit",
+      metricText: d.metricText.trim() || undefined,
+      item: d.item.trim() || `Ingredient ${idx + 1}`,
+    }));
+
+    const maxRow = Math.max(0, ingredients.length - 1);
+    const maxCol = Math.max(
+      1,
+      ...actDrafts.map((a) => Math.max(1, a.columnIndex)),
+    );
+
+    const actions: FlowActionCell[] = actDrafts.map((a, idx) => {
+      const sRow = Math.min(maxRow, Math.max(0, a.startRow - 1));
+      const eRow = Math.min(maxRow, Math.max(sRow, a.endRow - 1));
+      return {
+        id: `act-${idx + 1}`,
+        columnIndex: Math.max(0, a.columnIndex - 1),
+        startRow: sRow,
+        endRow: eRow,
+        verb: a.verb.trim() || "mix",
+        detail: a.detail.trim() || undefined,
+      };
+    });
+
+    return {
+      prepBanners: banners.length > 0 ? banners : ["Prep workspace"],
+      ingredients,
+      actions,
+      columnCount: maxCol,
+    };
+  };
+
+  const updateLivePreview = (): void => {
+    if (!previewEl) return;
+    previewEl.innerHTML = renderFlowTableGridHtml(buildCurrentMatrix(), 1);
+  };
+
+  const renderBuilderLists = (): void => {
+    if (ingListEl) {
+      ingListEl.innerHTML = ingDrafts
+        .map(
+          (row, idx) => `
+          <div class="mr-builder-row mr-builder-row--ing" data-ing-idx="${idx}">
+            <span class="mr-builder-row__badge">Row ${idx + 1}</span>
+            <input class="mr-input" aria-label="Row ${idx + 1} US Amount" placeholder="US (e.g. 1 cup)" value="${esc(row.amountText)}" data-ing-field="amountText" />
+            <input class="mr-input" aria-label="Row ${idx + 1} Metric" placeholder="Metric (e.g. 200 g)" value="${esc(row.metricText)}" data-ing-field="metricText" />
+            <input class="mr-input" aria-label="Row ${idx + 1} Ingredient" placeholder="Ingredient name" value="${esc(row.item)}" data-ing-field="item" />
+            <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-ing="${idx}" ${
+              ingDrafts.length <= 1 ? "disabled" : ""
+            }>Remove</button>
+          </div>`,
+        )
+        .join("");
+
+      ingListEl.querySelectorAll<HTMLInputElement>("[data-ing-field]").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const wrap = inp.closest<HTMLElement>("[data-ing-idx]");
+          const idx = Number(wrap?.dataset.ingIdx ?? "0");
+          const field = inp.dataset.ingField as keyof BuilderIngredientDraft;
+          if (ingDrafts[idx] && field) {
+            ingDrafts[idx][field] = inp.value;
+            updateLivePreview();
+          }
+        });
+      });
+
+      ingListEl.querySelectorAll<HTMLButtonElement>("[data-remove-ing]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.removeIng ?? "0");
+          if (ingDrafts.length > 1) {
+            ingDrafts.splice(idx, 1);
+            renderBuilderLists();
+            updateLivePreview();
+          }
+        });
+      });
+    }
+
+    if (actListEl) {
+      actListEl.innerHTML = actDrafts
+        .map(
+          (act, idx) => `
+          <div class="mr-builder-row mr-builder-row--act" data-act-idx="${idx}">
+            <label style="font-size: var(--text-xs); font-weight: 700;">
+              Col #
+              <input class="mr-input" type="number" min="1" max="10" value="${act.columnIndex}" data-act-field="columnIndex" />
+            </label>
+            <label style="font-size: var(--text-xs); font-weight: 700;">
+              From Row #
+              <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.startRow}" data-act-field="startRow" />
+            </label>
+            <label style="font-size: var(--text-xs); font-weight: 700;">
+              To Row #
+              <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.endRow}" data-act-field="endRow" />
+            </label>
+            <label style="font-size: var(--text-xs); font-weight: 700;">
+              Action Verb
+              <input class="mr-input" placeholder="e.g. melt, mix, fold in" value="${esc(act.verb)}" data-act-field="verb" />
+            </label>
+            <label style="font-size: var(--text-xs); font-weight: 700;">
+              Temp / Time Note
+              <input class="mr-input" placeholder="e.g. 350°F · 35 min" value="${esc(act.detail)}" data-act-field="detail" />
+            </label>
+            <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-act="${idx}" ${
+              actDrafts.length <= 1 ? "disabled" : ""
+            }>Remove</button>
+          </div>`,
+        )
+        .join("");
+
+      actListEl.querySelectorAll<HTMLInputElement>("[data-act-field]").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const wrap = inp.closest<HTMLElement>("[data-act-idx]");
+          const idx = Number(wrap?.dataset.actIdx ?? "0");
+          const field = inp.dataset.actField;
+          const draft = actDrafts[idx];
+          if (!draft || !field) return;
+          if (field === "columnIndex" || field === "startRow" || field === "endRow") {
+            draft[field] = Math.max(1, Number(inp.value) || 1);
+          } else if (field === "verb" || field === "detail") {
+            draft[field] = inp.value;
+          }
+          updateLivePreview();
+        });
+      });
+
+      actListEl.querySelectorAll<HTMLButtonElement>("[data-remove-act]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.removeAct ?? "0");
+          if (actDrafts.length > 1) {
+            actDrafts.splice(idx, 1);
+            renderBuilderLists();
+            updateLivePreview();
+          }
+        });
+      });
+    }
+  };
+
+  renderBuilderLists();
+  updateLivePreview();
+
+  bannersEl?.addEventListener("input", updateLivePreview);
+
+  document.getElementById("add-ing-row-btn")?.addEventListener("click", () => {
+    ingDrafts.push({ amountText: "1/2 cup", metricText: "60 g", item: "new ingredient" });
+    renderBuilderLists();
+    updateLivePreview();
+  });
+
+  document.getElementById("add-act-row-btn")?.addEventListener("click", () => {
+    const nextCol = Math.max(1, ...actDrafts.map((a) => a.columnIndex)) + 1;
+    actDrafts.push({
+      columnIndex: nextCol,
+      startRow: 1,
+      endRow: ingDrafts.length,
+      verb: "mix",
+      detail: "",
+    });
+    renderBuilderLists();
+    updateLivePreview();
+  });
+
+  // Refresh Managed Recipe List
+  const refreshManagedList = async (): Promise<void> => {
+    const listEl = document.getElementById("admin-recipe-list");
+    if (!listEl) return;
+    const { recipes, customSlugs } = await fetchAllRecipes();
+    const customSet = new Set(customSlugs);
+
+    listEl.innerHTML = recipes
+      .map((r) => {
+        const isCustom = customSet.has(r.slug);
+        return `
+          <div class="mr-admin-list__item">
+            <div>
+              <strong>${esc(r.title)}</strong>
+              <span class="mr-pill ${isCustom ? "mr-pill--sage" : "mr-pill--peach"}" style="margin-left: 0.5rem;">
+                ${isCustom ? "Custom (KV)" : "Built-in Seed"}
+              </span>
+              <p style="font-size: var(--text-xs); color: var(--color-text-secondary); margin-top: 0.25rem;">
+                Slug: <code>${esc(r.slug)}</code> · ${r.flowTable.ingredients.length} rows · ${r.flowTable.columnCount} columns
+              </p>
+            </div>
+            <div style="display: flex; gap: 0.5rem;">
+              <a class="mr-btn mr-btn--soft mr-btn--sm" href="/recipe.html?slug=${encodeURIComponent(r.slug)}">Open Page</a>
+              ${
+                isCustom
+                  ? `<button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-del-slug="${esc(r.slug)}">Delete</button>`
+                  : ""
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    listEl.querySelectorAll<HTMLButtonElement>("[data-del-slug]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const slug = btn.dataset.delSlug;
+        if (!slug) return;
+        const res = await deleteCustomRecipe(slug);
+        showToast(res.message);
+        await refreshManagedList();
+      });
+    });
+  };
+
+  await refreshManagedList();
+
+  // Save Single Visual Recipe
+  const singleForm = document.getElementById("single-recipe-form") as HTMLFormElement | null;
+  const singleStatus = document.getElementById("single-save-status");
+  singleForm?.addEventListener("submit", async (e: SubmitEvent) => {
+    e.preventDefault();
+    const catVal = ((document.getElementById("b-cat") as HTMLSelectElement)?.value ??
+      "baking") as RecipeCategory;
+    const catLabels: Record<RecipeCategory, string> = {
+      baking: "Baking & Desserts",
+      mains: "Mains & Pasta",
+      soups: "Soups & Stews",
+      sides: "Sides & Breads",
+    };
+    const diffVal = ((document.getElementById("b-diff") as HTMLSelectElement)?.value ??
+      "easy") as RecipeDifficulty;
+    const prepMins = Number((document.getElementById("b-prep") as HTMLInputElement)?.value ?? "15");
+    const cookMins = Number((document.getElementById("b-cook-min") as HTMLInputElement)?.value ?? "30");
+
+    const newRecipe: RecipeItem = {
+      slug: (slugInput?.value ?? "custom-recipe").trim(),
+      title: (titleInput?.value ?? "Mom's Custom Recipe").trim(),
+      subtitle: (
+        (document.getElementById("b-subtitle") as HTMLInputElement)?.value ?? ""
+      ).trim(),
+      category: catVal,
+      categoryLabel: catLabels[catVal],
+      difficulty: diffVal,
+      difficultyLabel: `${diffVal.charAt(0).toUpperCase() + diffVal.slice(1)} · ${prepMins + cookMins}m`,
+      tone: catVal === "baking" || catVal === "sides" ? "peach" : "sage",
+      prepMinutes: prepMins,
+      cookMinutes: cookMins,
+      totalTimeLabel: `${prepMins + cookMins}m total`,
+      servings: (
+        (document.getElementById("b-servings") as HTMLInputElement)?.value ?? "8 servings"
+      ).trim(),
+      rating: 5.0,
+      reviewCount: 1,
+      timesCooked: 1,
+      cookName: (
+        (document.getElementById("b-cook") as HTMLInputElement)?.value ?? "Mom (Evelyn)"
+      ).trim(),
+      cookRole: "Family Kitchen Contributor",
+      cookAvatarUrl:
+        "https://images.pexels.com/photos/1181742/pexels-photo-1181742.jpeg?auto=compress&cs=tinysrgb&w=160&h=160&fit=crop",
+      heroImageUrl: (
+        (document.getElementById("b-image") as HTMLInputElement)?.value ?? ""
+      ).trim(),
+      heroImageAlt: (titleInput?.value ?? "Family dish").trim(),
+      handwrittenTag: "Added in Kitchen Studio!",
+      highlights: [
+        "Formatted in Mom's horizontal ingredient-to-action flow table",
+        "Includes both US volume and metric measurements",
+      ],
+      beforeYouStart: "Read across the flow table columns from left to right before turning on the oven.",
+      flowTable: buildCurrentMatrix(),
+      stepNotes: [],
+      reviews: [],
+    };
+
+    const res = await saveSingleRecipe(newRecipe);
+    if (singleStatus) {
+      singleStatus.className = `mr-form-note ${res.ok ? "mr-form-note--ok" : "mr-form-note--err"}`;
+      singleStatus.textContent = res.message;
+    }
+    if (res.ok) {
+      showToast(res.message);
+      await refreshManagedList();
+    }
+  });
+
+  // Bulk JSON Controls
+  const bulkTextarea = document.getElementById("bulk-json-textarea") as HTMLTextAreaElement | null;
+  const bulkStatus = document.getElementById("bulk-import-status");
+
+  document.getElementById("bulk-load-sample-btn")?.addEventListener("click", () => {
+    if (bulkTextarea) bulkTextarea.value = SAMPLE_BULK_JSON;
+    showToast("Loaded sample Snickerdoodle flow-table JSON.");
+  });
+
+  const fileInput = document.getElementById("bulk-file-input") as HTMLInputElement | null;
+  fileInput?.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    if (!file || !bulkTextarea) return;
+    const text = await file.text();
+    bulkTextarea.value = text;
+    showToast(`Loaded "${file.name}" into JSON editor.`);
+  });
+
+  document.getElementById("bulk-export-all-btn")?.addEventListener("click", async () => {
+    const { recipes } = await fetchAllRecipes();
+    const blob = new Blob([JSON.stringify(recipes, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "moms-recipes-flow-tables.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${recipes.length} recipes as JSON.`);
+  });
+
+  document.getElementById("bulk-import-btn")?.addEventListener("click", async () => {
+    if (!bulkTextarea) return;
+    const res = await bulkImportRecipes(bulkTextarea.value);
+    if (bulkStatus) {
+      bulkStatus.className = `mr-form-note ${res.ok ? "mr-form-note--ok" : "mr-form-note--err"}`;
+      bulkStatus.textContent = res.message;
+    }
+    if (res.ok) {
+      showToast(res.message);
+      await refreshManagedList();
+    }
+  });
+}

@@ -5,6 +5,7 @@ export type RouteId =
   | "about"
   | "submit"
   | "contact"
+  | "admin"
   | "privacy"
   | "terms"
   | "404";
@@ -17,6 +18,7 @@ export function detectRoute(): RouteId {
   }
   const path = window.location.pathname.toLowerCase();
   if (path === "/" || path.endsWith("/index.html")) return "home";
+  if (path.includes("admin")) return "admin";
   if (path.includes("recipes")) return "recipes";
   if (path.includes("recipe")) return "recipe";
   if (path.includes("about")) return "about";

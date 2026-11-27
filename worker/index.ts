@@ -1,10 +1,21 @@
 import { SITE_CONFIG } from "../src/configs/siteConfig.js";
-import { requireAdminSession } from "../functions/_lib/auth.js";
+import {
+  handleAdminLogin,
+  handleAdminLogout,
+  handleAdminSessionCheck,
+} from "../functions/_lib/auth.js";
 import type { Env } from "../functions/_lib/types.js";
 import {
   handleContactSubmission,
   handleNewsletterSubscription,
 } from "../functions/api/inquiries.js";
+import {
+  handleBulkImportRecipes,
+  handleDeleteRecipe,
+  handleGetRecipes,
+  handleUpsertSingleRecipe,
+  loadAllMergedRecipes,
+} from "../functions/api/recipes.js";
 
 const STRICT_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://images.pexels.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
@@ -15,12 +26,20 @@ interface RouteSeoMeta {
   readonly canonicalPath: string;
 }
 
-function resolveRouteSeo(url: URL): RouteSeoMeta {
+async function resolveRouteSeo(url: URL, env: Env): Promise<RouteSeoMeta> {
   const path = url.pathname.toLowerCase();
+  if (path.includes("admin")) {
+    return {
+      title: `Recipe Studio (Admin) — ${SITE_CONFIG.siteName}`,
+      description: "Private kitchen studio to add single flow-table recipes or bulk import JSON.",
+      canonicalPath: "/admin.html",
+    };
+  }
   if (path.includes("recipe") && !path.includes("recipes")) {
     const slug = url.searchParams.get("slug");
+    const allRecipes = await loadAllMergedRecipes(env);
     const recipe =
-      SITE_CONFIG.recipes.find((r) => r.slug === slug) ?? SITE_CONFIG.recipes[0]!;
+      allRecipes.find((r) => r.slug === slug) ?? allRecipes[0]!;
     return {
       title: `${recipe.title} (Flow-Table Recipe) — ${SITE_CONFIG.siteName}`,
       description: recipe.subtitle,
@@ -85,6 +104,7 @@ function buildRobotsTxt(origin: string): Response {
     "User-agent: *",
     "Allow: /",
     "Disallow: /admin",
+    "Disallow: /admin.html",
     "Disallow: /api/",
     "Disallow: /assets/admin-",
     `Sitemap: ${origin}/sitemap.xml`,
@@ -96,7 +116,7 @@ function buildRobotsTxt(origin: string): Response {
   });
 }
 
-function buildSitemapXml(origin: string): Response {
+async function buildSitemapXml(origin: string, env: Env): Promise<Response> {
   const staticPaths = [
     "/",
     "/recipes.html",
@@ -106,7 +126,8 @@ function buildSitemapXml(origin: string): Response {
     "/privacy.html",
     "/terms.html",
   ];
-  const recipePaths = SITE_CONFIG.recipes.map(
+  const allRecipes = await loadAllMergedRecipes(env);
+  const recipePaths = allRecipes.map(
     (r) => `/recipe.html?slug=${encodeURIComponent(r.slug)}`,
   );
   const urls = [...staticPaths, ...recipePaths]
@@ -128,22 +149,49 @@ export default {
       return buildRobotsTxt(url.origin);
     }
     if (pathname === "/sitemap.xml") {
-      return buildSitemapXml(url.origin);
+      return await buildSitemapXml(url.origin, env);
     }
 
-    if (pathname.startsWith("/admin") || pathname.startsWith("/assets/admin-")) {
-      const session = await requireAdminSession(request, env);
-      if (!session) {
-        return new Response("Unauthorized — valid admin JWT required.", {
-          status: 401,
-          headers: {
-            "Cache-Control": "no-store",
-            "Content-Type": "text/plain; charset=utf-8",
-          },
-        });
+    // Auth endpoints
+    if (pathname === "/api/auth/login") {
+      return applySecurityHeaders(await handleAdminLogin(request, env), true);
+    }
+    if (pathname === "/api/auth/logout") {
+      return applySecurityHeaders(handleAdminLogout(request), true);
+    }
+    if (pathname === "/api/auth/session") {
+      return applySecurityHeaders(
+        await handleAdminSessionCheck(request, env),
+        true,
+      );
+    }
+
+    // Recipe endpoints
+    if (pathname === "/api/recipes") {
+      if (request.method === "GET") {
+        return applySecurityHeaders(await handleGetRecipes(env), true);
+      }
+      if (request.method === "POST") {
+        return applySecurityHeaders(
+          await handleUpsertSingleRecipe(request, env),
+          true,
+        );
+      }
+      if (request.method === "DELETE") {
+        return applySecurityHeaders(
+          await handleDeleteRecipe(request, env),
+          true,
+        );
       }
     }
+    if (pathname === "/api/recipes/bulk") {
+      return applySecurityHeaders(
+        await handleBulkImportRecipes(request, env),
+        true,
+      );
+    }
 
+    // Inquiry & Newsletter endpoints
     if (pathname === "/api/contact") {
       return applySecurityHeaders(await handleContactSubmission(request, env), true);
     }
@@ -153,22 +201,14 @@ export default {
         true,
       );
     }
-    if (pathname === "/api/recipes" && request.method === "GET") {
-      return applySecurityHeaders(
-        new Response(JSON.stringify({ ok: true, recipes: SITE_CONFIG.recipes }), {
-          status: 200,
-          headers: { "Content-Type": "application/json; charset=utf-8" },
-        }),
-      );
-    }
 
     const assetResponse = await env.ASSETS.fetch(request);
     const contentType = assetResponse.headers.get("Content-Type") ?? "";
     if (!contentType.includes("text/html")) {
-      return applySecurityHeaders(assetResponse);
+      return applySecurityHeaders(assetResponse, pathname.startsWith("/admin"));
     }
 
-    const seo = resolveRouteSeo(url);
+    const seo = await resolveRouteSeo(url, env);
     const canonicalUrl = `${url.origin}${seo.canonicalPath}`;
 
     const rewriter = new HTMLRewriter()
@@ -192,6 +232,6 @@ export default {
       });
 
     const transformed = rewriter.transform(assetResponse);
-    return applySecurityHeaders(transformed);
+    return applySecurityHeaders(transformed, pathname.startsWith("/admin"));
   },
 };
