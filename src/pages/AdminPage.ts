@@ -17,6 +17,7 @@ import type {
   RecipeDifficulty,
   RecipeItem,
 } from "../types/recipe.js";
+import { getQueryParam } from "../utils/routing.js";
 import { esc } from "../utils/sanitize.js";
 import { showToast } from "../utils/seoMeta.js";
 
@@ -138,7 +139,14 @@ const SAMPLE_BULK_JSON = JSON.stringify(
   2,
 );
 
-function renderLoginGateHtml(): string {
+function renderLoginGateHtml(pendingImportUrl: string | null): string {
+  const pendingBanner = pendingImportUrl
+    ? `<div style="padding: 0.9rem 1.1rem; border-radius: var(--radius-md); background-color: var(--color-surface-peach); font-size: var(--text-sm);">
+         <strong>Ready to import:</strong> <code>${esc(pendingImportUrl)}</code><br />
+         Sign in once below and it will convert &amp; save automatically!
+       </div>`
+    : "";
+
   return `
     <section class="mr-phead mr-phead--center" aria-labelledby="login-title">
       <div class="mr-container">
@@ -146,7 +154,7 @@ function renderLoginGateHtml(): string {
           <p class="mr-note">Private Family Kitchen Access</p>
           <h1 id="login-title">Sign in to Mom's <span class="mr-hl">R</span>ecipe Studio</h1>
           <p class="mr-phead__lede">
-            Add individual flow-table recipes visually or bulk-import JSON arrays into the recipe box.
+            Save your email &amp; password on your iPad or browser — your login stays active for 90 days.
           </p>
         </div>
       </div>
@@ -155,6 +163,7 @@ function renderLoginGateHtml(): string {
     <section class="mr-section mr-section--tight" aria-label="Admin Sign In">
       <div class="mr-container">
         <form class="mr-admin-login" id="admin-login-form" novalidate>
+          ${pendingBanner}
           <div class="mr-field">
             <label class="mr-field__label" for="admin-email">Kitchen Admin Email</label>
             <input class="mr-input" id="admin-email" type="email" name="email" placeholder="admin@momsrecipebox.org" autocomplete="username" required />
@@ -163,7 +172,7 @@ function renderLoginGateHtml(): string {
             <label class="mr-field__label" for="admin-pass">Kitchen Access Code</label>
             <input class="mr-input" id="admin-pass" type="password" name="password" placeholder="Enter access code" autocomplete="current-password" required />
           </div>
-          <button class="mr-btn mr-btn--primary mr-btn--block" type="submit">Unlock Recipe Studio</button>
+          <button class="mr-btn mr-btn--primary mr-btn--block" type="submit">Unlock Recipe Studio (90 Days)</button>
           <p class="mr-form-note" id="admin-login-status" role="alert" aria-live="polite"></p>
         </form>
       </div>
@@ -216,6 +225,15 @@ function renderStudioDashboardHtml(email: string): string {
               <button class="mr-btn mr-btn--primary mr-btn--sm" type="button" id="url-direct-save-btn">One-Click Import &amp; Save</button>
             </div>
             <p class="mr-form-note" id="url-import-status" role="status" aria-live="polite"></p>
+            <div style="padding-top: 0.6rem; border-top: 1px dashed var(--color-border-control); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: var(--text-xs);">
+              <span><strong>1-Click Browser Bookmarklet:</strong> Drag this button to your iPad/Chrome Bookmarks Bar, then tap it while viewing any recipe site:</span>
+              <a
+                class="mr-btn mr-btn--ink mr-btn--sm"
+                id="bookmarklet-link"
+                href="#"
+                style="cursor: grab;"
+              >➕ Save to Mom's Recipe Box</a>
+            </div>
           </div>
 
           <form id="single-recipe-form" novalidate>
@@ -375,9 +393,10 @@ export async function mountAdminPage(): Promise<void> {
   const mainEl = document.getElementById("page-content");
   if (!mainEl) return;
 
+  const pendingImportUrl = getQueryParam("import");
   const session = await checkAdminSession();
   if (!session.authenticated) {
-    mainEl.innerHTML = renderLoginGateHtml();
+    mainEl.innerHTML = renderLoginGateHtml(pendingImportUrl);
     const form = document.getElementById("admin-login-form") as HTMLFormElement | null;
     const emailEl = document.getElementById("admin-email") as HTMLInputElement | null;
     const passEl = document.getElementById("admin-pass") as HTMLInputElement | null;
@@ -403,6 +422,20 @@ export async function mountAdminPage(): Promise<void> {
   }
 
   mainEl.innerHTML = renderStudioDashboardHtml(session.email ?? "admin@momsrecipebox.org");
+
+  // Wire 1-click Bookmarklet href dynamically
+  const bookmarkletEl = document.getElementById("bookmarklet-link") as HTMLAnchorElement | null;
+  if (bookmarkletEl) {
+    const origin = window.location.origin;
+    bookmarkletEl.setAttribute(
+      "href",
+      `javascript:location.href='${origin}/admin.html?import='+encodeURIComponent(location.href)`,
+    );
+    bookmarkletEl.addEventListener("click", (e: MouseEvent) => {
+      e.preventDefault();
+      showToast("Drag this button up to your Bookmarks Bar (or copy the link) to use it on recipe websites!");
+    });
+  }
 
   // Sign out
   document.getElementById("admin-logout-btn")?.addEventListener("click", async () => {
@@ -705,6 +738,21 @@ export async function mountAdminPage(): Promise<void> {
   urlSaveBtn?.addEventListener("click", () => {
     void runUrlImport(true);
   });
+
+  // If arrived via 1-Click Bookmarklet (?import=https://...), auto-import & redirect to the finished recipe!
+  if (pendingImportUrl && urlInput) {
+    urlInput.value = pendingImportUrl;
+    void (async () => {
+      showToast("Importing recipe from bookmarklet…");
+      const res = await importRecipeFromWebsiteUrl(pendingImportUrl, true);
+      if (res.ok && res.recipe) {
+        window.location.href = `/recipe.html?slug=${encodeURIComponent(res.recipe.slug)}`;
+      } else if (urlStatus) {
+        urlStatus.className = "mr-form-note mr-form-note--err";
+        urlStatus.textContent = res.message;
+      }
+    })();
+  }
 
   bannersEl?.addEventListener("input", updateLivePreview);
 

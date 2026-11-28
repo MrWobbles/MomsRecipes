@@ -1,6 +1,11 @@
+import {
+  checkAdminSession,
+  importRecipeFromWebsiteUrl,
+} from "../services/apiClient.js";
 import type { SiteConfig } from "../types/recipe.js";
 import type { RouteId } from "../utils/routing.js";
 import { esc, safeUrl } from "../utils/sanitize.js";
+import { showToast } from "../utils/seoMeta.js";
 
 let headerDocumentListenersBound = false;
 
@@ -44,6 +49,27 @@ export function renderHeader(config: SiteConfig, activeRoute: RouteId): string {
         </button>
       </div>
     </div>
+
+    <!-- Quick-Add Bar: Hidden by default, revealed automatically only when Mom is signed in -->
+    <div class="mr-container" id="quick-add-bar" hidden>
+      <form id="header-quick-add-form" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.7rem 1rem; margin-bottom: 0.5rem; border-radius: var(--radius-card); background-color: var(--color-surface-sage);" novalidate>
+        <label for="header-quick-url" style="font-family: var(--font-heading); font-size: var(--text-xs); font-weight: 700; color: var(--color-text-sage); white-space: nowrap;">
+          ➕ Quick-Add Recipe Link:
+        </label>
+        <input
+          class="mr-input"
+          id="header-quick-url"
+          type="url"
+          placeholder="Paste any recipe website URL here..."
+          style="flex: 1 1 16rem; min-height: 2.5rem; padding: 0.45rem 0.9rem; font-size: var(--text-sm); background-color: var(--color-surface-default);"
+          required
+        />
+        <button class="mr-btn mr-btn--primary mr-btn--sm" type="submit" id="header-quick-btn">
+          Add to Recipe Box
+        </button>
+        <a class="mr-btn mr-btn--soft mr-btn--sm" href="/admin.html">Studio</a>
+      </form>
+    </div>
   `;
 }
 
@@ -54,24 +80,24 @@ export function mountHeader(config: SiteConfig, activeRoute: RouteId): void {
 
   const burger = document.getElementById("site-burger") as HTMLButtonElement | null;
   const nav = document.getElementById("site-nav");
-  if (!burger || !nav) return;
+  if (burger && nav) {
+    const setMenu = (open: boolean, returnFocus = false): void => {
+      nav.classList.toggle("mr-nav--open", open);
+      burger.setAttribute("aria-expanded", String(open));
+      burger.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+      if (open) {
+        const firstLink = nav.querySelector<HTMLAnchorElement>("a");
+        firstLink?.focus();
+      } else if (returnFocus) {
+        burger.focus();
+      }
+    };
 
-  const setMenu = (open: boolean, returnFocus = false): void => {
-    nav.classList.toggle("mr-nav--open", open);
-    burger.setAttribute("aria-expanded", String(open));
-    burger.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-    if (open) {
-      const firstLink = nav.querySelector<HTMLAnchorElement>("a");
-      firstLink?.focus();
-    } else if (returnFocus) {
-      burger.focus();
-    }
-  };
-
-  burger.addEventListener("click", () => {
-    const isOpen = burger.getAttribute("aria-expanded") === "true";
-    setMenu(!isOpen);
-  });
+    burger.addEventListener("click", () => {
+      const isOpen = burger.getAttribute("aria-expanded") === "true";
+      setMenu(!isOpen);
+    });
+  }
 
   if (!headerDocumentListenersBound) {
     headerDocumentListenersBound = true;
@@ -100,6 +126,40 @@ export function mountHeader(config: SiteConfig, activeRoute: RouteId): void {
         currentBurger?.setAttribute("aria-expanded", "false");
         currentBurger?.setAttribute("aria-label", "Open menu");
       }
+    });
+  }
+
+  // Reveal Quick-Add URL Bar across the site whenever Mom is signed in
+  if (activeRoute !== "admin") {
+    void checkAdminSession().then((session) => {
+      if (!session.authenticated) return;
+      const bar = document.getElementById("quick-add-bar");
+      const form = document.getElementById("header-quick-add-form") as HTMLFormElement | null;
+      const input = document.getElementById("header-quick-url") as HTMLInputElement | null;
+      const btn = document.getElementById("header-quick-btn") as HTMLButtonElement | null;
+      if (!bar || !form || !input || !btn) return;
+
+      bar.hidden = false;
+      form.addEventListener("submit", async (e: SubmitEvent) => {
+        e.preventDefault();
+        const url = input.value.trim();
+        if (!url) {
+          input.focus();
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "Converting…";
+        const res = await importRecipeFromWebsiteUrl(url, true);
+        btn.disabled = false;
+        btn.textContent = "Add to Recipe Box";
+
+        if (res.ok && res.recipe) {
+          showToast(res.message);
+          window.location.href = `/recipe.html?slug=${encodeURIComponent(res.recipe.slug)}`;
+        } else {
+          showToast(res.message);
+        }
+      });
     });
   }
 }
