@@ -204,17 +204,79 @@
 }
 
 @media print {
+  @page {
+    margin: 0.5in;
+  }
+
+  /* Hide all site chrome, hero sections, tabs, notes, sidebars, and unrelated sections */
+  .skip-link,
   .mr-header,
   .mr-footer,
-  .mr-flow-card__toolbar,
+  .mr-toast,
+  .mr-hero,
+  .mr-chero,
+  .mr-phead,
+  .mr-shead,
+  .mr-shead__row,
+  .mr-tabs,
+  [role="tabpanel"],
+  .mr-enrol,
+  .mr-section--soft,
+  .mr-flow-card__controls,
   .mr-flow-card__hint,
-  .mr-enrol {
+  .mr-flow-table__check {
     display: none !important;
   }
 
+  /* Reset containers and padding so only the flow card fills the printed sheet */
+  .mr-site,
+  .mr-main,
+  .mr-section,
+  .mr-container,
+  .mr-cbody,
+  .mr-cbody__main {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+  }
+
   .mr-flow-card {
-    border: 2px solid #2e5a2b;
-    box-shadow: none;
-    padding: 0;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    break-inside: avoid;
+
+    &__toolbar {
+      display: flex !important;
+      margin-bottom: 0.65rem !important;
+      padding-bottom: 0.4rem !important;
+      border-bottom: 0 !important;
+    }
+
+    &__title {
+      font-size: 1.25rem !important;
+      color: #1b1b1f !important;
+    }
+  }
+
+  .mr-flow-wrap {
+    overflow: visible !important;
+  }
+
+  .mr-flow-table {
+    min-width: 0 !important;
+    width: 100% !important;
+    border: 2.5px solid #2e5a2b !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+
+    th,
+    td {
+      border: 2px solid #2e5a2b !important;
+    }
   }
 }
