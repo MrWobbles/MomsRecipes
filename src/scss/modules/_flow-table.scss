@@ -208,7 +208,11 @@
     margin: 0.5in;
   }
 
-  /* Hide all site chrome, hero sections, tabs, notes, sidebars, and unrelated sections */
+  /* Hide every page section that does NOT contain a flow card */
+  .mr-section:not(:has(.mr-flow-card)),
+  .mr-section--soft,
+  .mr-cgrid,
+  .mr-ccard,
   .skip-link,
   .mr-header,
   .mr-footer,
@@ -221,17 +225,16 @@
   .mr-tabs,
   [role="tabpanel"],
   .mr-enrol,
-  .mr-section--soft,
   .mr-flow-card__controls,
   .mr-flow-card__hint,
   .mr-flow-table__check {
     display: none !important;
   }
 
-  /* Reset containers and padding so only the flow card fills the printed sheet */
+  /* Reset only the containers wrapping the flow card */
   .mr-site,
   .mr-main,
-  .mr-section,
+  .mr-section:has(.mr-flow-card),
   .mr-container,
   .mr-cbody,
   .mr-cbody__main {
