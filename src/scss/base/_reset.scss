@@ -69,20 +69,17 @@
     list-style: none;
   }
 
-  a {
+  :where(a) {
     color: inherit;
     text-decoration: none;
   }
 
-  button,
-  input,
-  select,
-  textarea {
+  :where(button, input, select, textarea) {
     font: inherit;
     color: inherit;
   }
 
-  button {
+  :where(button) {
     cursor: pointer;
     background: none;
     border: 0;

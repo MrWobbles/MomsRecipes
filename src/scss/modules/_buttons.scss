@@ -13,6 +13,7 @@
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+  text-decoration: none;
   transition:
     transform var(--dur-fast) var(--ease-out),
     background-color var(--dur-fast) var(--ease-out),
@@ -34,49 +35,46 @@
     transform: translateY(1px) scale(0.98);
   }
 
-  &,
-  a#{&} {
-    &--primary {
-      background-color: var(--color-action-primary);
+  &--primary {
+    background-color: var(--color-action-primary);
+    color: var(--color-text-primary);
+    box-shadow: 0 10px 22px -12px rgb(217 119 6 / 0.8);
+
+    &:hover {
+      background-color: var(--color-action-hover);
       color: var(--color-text-primary);
-      box-shadow: 0 10px 22px -12px rgb(217 119 6 / 0.8);
-
-      &:hover {
-        background-color: var(--color-action-hover);
-        color: var(--color-text-primary);
-        transform: translateY(-2px) rotate(-1deg);
-      }
+      transform: translateY(-2px) rotate(-1deg);
     }
+  }
 
-    &--ink {
+  &--ink {
+    background-color: var(--color-brand-primary);
+    color: var(--color-text-inverse);
+
+    &:hover {
+      background-color: #33333a;
+      color: var(--color-text-inverse);
+      transform: translateY(-2px);
+    }
+  }
+
+  &--outline {
+    border: 1.5px solid var(--color-brand-primary);
+    color: var(--color-text-primary);
+
+    &:hover {
       background-color: var(--color-brand-primary);
       color: var(--color-text-inverse);
-
-      &:hover {
-        background-color: #33333a;
-        color: var(--color-text-inverse);
-        transform: translateY(-2px);
-      }
     }
+  }
 
-    &--outline {
-      border: 1.5px solid var(--color-brand-primary);
+  &--soft {
+    background-color: var(--color-surface-subtle);
+    color: var(--color-text-primary);
+
+    &:hover {
+      background-color: var(--color-surface-peach);
       color: var(--color-text-primary);
-
-      &:hover {
-        background-color: var(--color-brand-primary);
-        color: var(--color-text-inverse);
-      }
-    }
-
-    &--soft {
-      background-color: var(--color-surface-subtle);
-      color: var(--color-text-primary);
-
-      &:hover {
-        background-color: var(--color-surface-peach);
-        color: var(--color-text-primary);
-      }
     }
   }
 
