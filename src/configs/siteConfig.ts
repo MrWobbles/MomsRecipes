@@ -1,6 +1,146 @@
-import type { SiteConfig } from "../types/recipe.js";
-import { FEATURED_RECIPES } from "./featuredRecipes.js";
-import { MORE_RECIPES } from "./moreRecipes.js";
+import type { FlowTableMatrix, SiteConfig } from "../types/recipe.js";
+
+/**
+ * Reference diagram used only on the Flow-Table Guide (/submit.html) and Homepage
+ * diagram explanation — NOT in the recipe catalogue (`recipes: []`).
+ */
+export const EXAMPLE_FLOW_TABLE: FlowTableMatrix = {
+  prepBanners: [
+    "Butter and flour an 8x8-in pan",
+    "Preheat oven to 350°F (170°C)",
+  ],
+  columnCount: 5,
+  ingredients: [
+    {
+      id: "ex-butter",
+      amountText: "4 oz",
+      baseAmount: 4,
+      unit: "oz",
+      metricText: "115 g",
+      baseMetric: 115,
+      metricUnit: "g",
+      item: "unsalted butter",
+    },
+    {
+      id: "ex-sugar",
+      amountText: "1 cup",
+      baseAmount: 1,
+      unit: "cup",
+      metricText: "200 g",
+      baseMetric: 200,
+      metricUnit: "g",
+      item: "sugar",
+    },
+    {
+      id: "ex-vanilla",
+      amountText: "1/4 tsp.",
+      baseAmount: 0.25,
+      unit: "tsp.",
+      metricText: "2.5 mL",
+      baseMetric: 2.5,
+      metricUnit: "mL",
+      item: "vanilla extract",
+    },
+    {
+      id: "ex-espresso",
+      amountText: "1 shot",
+      baseAmount: 1,
+      unit: "shot",
+      metricText: "4 Tbs; 60 mL",
+      baseMetric: 60,
+      metricUnit: "mL",
+      item: "fresh brewed espresso or very strong coffee",
+    },
+    {
+      id: "ex-eggs",
+      amountText: "2 large",
+      baseAmount: 2,
+      unit: "large",
+      metricText: "100 g",
+      baseMetric: 100,
+      metricUnit: "g",
+      item: "eggs",
+    },
+    {
+      id: "ex-flour",
+      amountText: "1/2 cup",
+      baseAmount: 0.5,
+      unit: "cup",
+      metricText: "80 g",
+      baseMetric: 80,
+      metricUnit: "g",
+      item: "all-purpose flour",
+    },
+    {
+      id: "ex-cocoa",
+      amountText: "1/3 cup",
+      baseAmount: 0.333,
+      unit: "cup",
+      metricText: "80 g",
+      baseMetric: 80,
+      metricUnit: "g",
+      item: "Hershey's cocoa powder",
+    },
+    {
+      id: "ex-soda",
+      amountText: "1/4 tsp.",
+      baseAmount: 0.25,
+      unit: "tsp.",
+      metricText: "1.3 g",
+      baseMetric: 1.3,
+      metricUnit: "g",
+      item: "baking soda",
+    },
+    {
+      id: "ex-salt",
+      amountText: "1/4 tsp.",
+      baseAmount: 0.25,
+      unit: "tsp.",
+      metricText: "1.5 g",
+      baseMetric: 1.5,
+      metricUnit: "g",
+      item: "table salt",
+    },
+  ],
+  actions: [
+    {
+      id: "ex-act-melt",
+      columnIndex: 0,
+      startRow: 0,
+      endRow: 0,
+      verb: "melt",
+    },
+    {
+      id: "ex-act-mix-1",
+      columnIndex: 1,
+      startRow: 0,
+      endRow: 3,
+      verb: "mix",
+    },
+    {
+      id: "ex-act-mix-2",
+      columnIndex: 2,
+      startRow: 0,
+      endRow: 4,
+      verb: "mix",
+    },
+    {
+      id: "ex-act-fold",
+      columnIndex: 3,
+      startRow: 0,
+      endRow: 8,
+      verb: "fold in",
+    },
+    {
+      id: "ex-act-bake",
+      columnIndex: 4,
+      startRow: 0,
+      endRow: 8,
+      verb: "bake",
+      detail: "350°F\n(170°C)\n30 to 40\nmin",
+    },
+  ],
+};
 
 export const SITE_CONFIG: SiteConfig = {
   siteName: "Mom's Recipes",
@@ -10,64 +150,9 @@ export const SITE_CONFIG: SiteConfig = {
     { label: "Home", href: "/index.html", routeId: "home" },
     { label: "Recipes", href: "/recipes.html", routeId: "recipes" },
     { label: "Flow-Table Guide", href: "/submit.html", routeId: "submit" },
-    { label: "Our Kitchen", href: "/about.html", routeId: "about" },
-    { label: "Contact", href: "/contact.html", routeId: "contact" },
   ],
-  cooks: [
-    {
-      id: "cook-mom",
-      name: "Mom (Evelyn)",
-      role: "Chief Baker & Flow-Table Keeper",
-      specialtyTag: "38 recipes",
-      tone: "sage",
-      photoUrl:
-        "https://images.pexels.com/photos/1181742/pexels-photo-1181742.jpeg?auto=compress&cs=tinysrgb&w=600&h=680&fit=crop",
-      photoAlt: "Portrait of Mom (Evelyn) smiling at her kitchen counter",
-      bio: "Started redrawing her index cards into green-bordered flow tables in 2006 so nobody would ever forget the baking soda again.",
-      recipeCount: 38,
-      yearsCooking: 42,
-    },
-    {
-      id: "cook-dad",
-      name: "Dad (Arthur)",
-      role: "Saturday Griddle & Roast Master",
-      specialtyTag: "24 recipes",
-      tone: "peach",
-      photoUrl:
-        "https://images.pexels.com/photos/7752846/pexels-photo-7752846.jpeg?auto=compress&cs=tinysrgb&w=600&h=680&fit=crop",
-      photoAlt: "Portrait of Dad (Arthur) wearing glasses and smiling",
-      bio: "Measures everything to the gram, preheats his cast iron for 20 minutes, and swears by lumpy buttermilk pancake batter.",
-      recipeCount: 24,
-      yearsCooking: 39,
-    },
-    {
-      id: "cook-elena",
-      name: "Aunt Elena",
-      role: "Sunday Pasta & Sauce Keeper",
-      specialtyTag: "19 recipes",
-      tone: "sage",
-      photoUrl:
-        "https://images.pexels.com/photos/7516387/pexels-photo-7516387.jpeg?auto=compress&cs=tinysrgb&w=600&h=680&fit=crop",
-      photoAlt: "Portrait of Aunt Elena smiling in a bright room",
-      bio: "Teaches the parts old cookbooks skip: cold-oil garlic infusions, pasta water emulsions, and resting lasagna before slicing.",
-      recipeCount: 19,
-      yearsCooking: 28,
-    },
-    {
-      id: "cook-tunde",
-      name: "Uncle Tunde",
-      role: "Cast-Iron & Skillet Specialist",
-      specialtyTag: "16 recipes",
-      tone: "peach",
-      photoUrl:
-        "https://images.pexels.com/photos/27268204/pexels-photo-27268204.jpeg?auto=compress&cs=tinysrgb&w=600&h=680&fit=crop",
-      photoAlt: "Portrait of Uncle Tunde smiling in a white shirt",
-      bio: "Browns butter right inside the skillet before baking cornbread and roasts lemon-thyme chicken every Sunday evening.",
-      recipeCount: 16,
-      yearsCooking: 22,
-    },
-  ],
-  recipes: [...FEATURED_RECIPES, ...MORE_RECIPES],
+  cooks: [],
+  recipes: [],
   faqs: [
     {
       id: "faq-1",
@@ -91,7 +176,7 @@ export const SITE_CONFIG: SiteConfig = {
       id: "faq-4",
       question: "Can I print a flow-table card for my kitchen binder?",
       answer:
-        "Yes — click 'Print Recipe Table' above any flow table. Our print stylesheet strips navigation and sidebars so the green-bordered table prints cleanly on a single sheet.",
+        "Yes — click 'Print Table' above any flow table. Our print stylesheet strips navigation and chrome so the green-bordered table prints cleanly on a single sheet.",
     },
   ],
 };

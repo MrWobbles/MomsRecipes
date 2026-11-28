@@ -15,11 +15,11 @@ export function renderRecipesPage(config: SiteConfig): string {
             <li aria-current="page">Recipes</li>
           </ol>
           <h1 id="pg-title">
-            Find your next <span class="mr-hl">r</span>ecipe
+            Mom's <span class="mr-hl">R</span>ecipe Box
             <svg class="mr-squiggle" viewBox="0 0 120 48" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 34c18 4 34-2 38-12 3-8-7-12-11-5-5 9 8 17 24 16 20-1 36-12 52-22"/><path d="M100 6l15 5-9 13"/></svg>
           </h1>
           <p class="mr-phead__lede">
-            Search by ingredient or family cook, filter by course and prep time, and open any recipe in our step-by-step horizontal flow table.
+            Search and filter our family recipes, each formatted as a step-by-step horizontal ingredient flow table.
           </p>
         </div>
       </div>
@@ -32,7 +32,7 @@ export function renderRecipesPage(config: SiteConfig): string {
           <div class="mr-filters__search">
             <label class="mr-sr-only" for="recipe-search">Search recipes</label>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input class="mr-input" id="recipe-search" type="search" placeholder="Search recipes, ingredients, or cooks" autocomplete="off" data-c-search />
+            <input class="mr-input" id="recipe-search" type="search" placeholder="Search recipes or ingredients" autocomplete="off" data-c-search />
           </div>
           <div class="mr-chips" role="group" aria-label="Category filter">
             <button class="mr-chip" type="button" aria-pressed="true" data-c-cat="all">All</button>
@@ -62,7 +62,7 @@ export function renderRecipesPage(config: SiteConfig): string {
             <div class="mr-field">
               <label class="mr-field__label" for="f-sort">Sort by</label>
               <select class="mr-select" id="f-sort" data-c-sort>
-                <option value="popular">Most cooked</option>
+                <option value="popular">Newest / Most cooked</option>
                 <option value="rating">Highest rated</option>
                 <option value="time-asc">Time: shortest first</option>
               </select>
@@ -78,21 +78,23 @@ export function renderRecipesPage(config: SiteConfig): string {
           ${allCardsHtml}
         </div>
 
-        <div id="catalog-empty" hidden>
-          <p class="mr-note">Nothing in the recipe box matches that filter</p>
-          <p>Try clearing your filters or searching for "brownies", "pancakes", or "gravy".</p>
-          <button class="mr-btn mr-btn--soft" type="button" data-c-reset>Clear all filters</button>
+        <div id="catalog-empty" style="padding: 2.5rem 1.5rem; border-radius: var(--radius-card); background-color: var(--color-surface-subtle); text-align: center;" ${
+          totalCount > 0 ? "hidden" : ""
+        }>
+          <p class="mr-note">No recipes in this view yet</p>
+          <p style="margin-block: 0.5rem 1rem; color: var(--color-text-secondary);">
+            ${
+              totalCount === 0
+                ? "Your recipe box is clean and ready! Sign in to the Kitchen Studio to add your first recipe via URL, JSON, or the visual builder."
+                : "No recipe matches those filters."
+            }
+          </p>
+          ${
+            totalCount === 0
+              ? `<a class="mr-btn mr-btn--primary" href="/admin.html">Open Kitchen Studio</a>`
+              : `<button class="mr-btn mr-btn--soft" type="button" data-c-reset>Clear all filters</button>`
+          }
         </div>
-      </div>
-    </section>
-
-    <section class="mr-container mr-help-band" aria-labelledby="help-title">
-      <div class="mr-help-band__card">
-        <div>
-          <h2 id="help-title">Have an old handwritten family recipe card?</h2>
-          <p>Use our interactive Flow-Table Builder or send it to Mom so we can format it into a step-by-step table.</p>
-        </div>
-        <a class="mr-btn mr-btn--ink" href="/submit.html">Open Flow-Table Builder</a>
       </div>
     </section>
   `;
@@ -103,6 +105,8 @@ export function mountRecipesPage(): void {
   if (!grid) return;
 
   const cards = Array.from(grid.querySelectorAll<HTMLElement>(".mr-ccard"));
+  if (cards.length === 0) return;
+
   const searchInput = document.querySelector<HTMLInputElement>("[data-c-search]");
   const chips = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-c-cat]"));
   const diffSelect = document.querySelector<HTMLSelectElement>("[data-c-difficulty]");

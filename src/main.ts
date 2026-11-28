@@ -5,10 +5,7 @@ import { SITE_CONFIG } from "./configs/siteConfig.js";
 import { mountAdminPage, renderAdminPageShell } from "./pages/AdminPage.js";
 import { mountHomePage, renderHomePage } from "./pages/HomePage.js";
 import {
-  mountContactPage,
   mountSubmitGuidePage,
-  renderAboutPage,
-  renderContactPage,
   renderLegalPage,
   renderNotFoundPage,
   renderSubmitGuidePage,
@@ -22,7 +19,10 @@ import { fetchAllRecipes } from "./services/apiClient.js";
 import type { SiteConfig } from "./types/recipe.js";
 import { detectRoute } from "./utils/routing.js";
 
-function renderRouteWithConfig(route: ReturnType<typeof detectRoute>, config: SiteConfig): void {
+function renderRouteWithConfig(
+  route: ReturnType<typeof detectRoute>,
+  config: SiteConfig,
+): void {
   const mainEl = document.getElementById("page-content");
   if (!mainEl) return;
 
@@ -39,16 +39,9 @@ function renderRouteWithConfig(route: ReturnType<typeof detectRoute>, config: Si
       mainEl.innerHTML = renderRecipeDetailPage(config);
       mountRecipeDetailPage(config);
       break;
-    case "about":
-      mainEl.innerHTML = renderAboutPage(config);
-      break;
     case "submit":
       mainEl.innerHTML = renderSubmitGuidePage(config);
-      mountSubmitGuidePage(config);
-      break;
-    case "contact":
-      mainEl.innerHTML = renderContactPage(config);
-      mountContactPage();
+      mountSubmitGuidePage();
       break;
     case "admin":
       mainEl.innerHTML = renderAdminPageShell();
@@ -72,20 +65,17 @@ async function bootstrapApp(): Promise<void> {
   mountHeader(SITE_CONFIG, route);
   mountFooter(SITE_CONFIG);
 
-  // Render immediately with seed config for zero layout shift
-  renderRouteWithConfig(route, SITE_CONFIG);
-
-  // For recipe-display routes, hydrate any custom recipes stored in Cloudflare KV
   if (route === "home" || route === "recipes" || route === "recipe") {
-    const { recipes, customSlugs } = await fetchAllRecipes();
-    if (customSlugs.length > 0) {
-      const mergedConfig: SiteConfig = {
-        ...SITE_CONFIG,
-        recipes,
-      };
-      renderRouteWithConfig(route, mergedConfig);
-    }
+    const { recipes } = await fetchAllRecipes();
+    const mergedConfig: SiteConfig = {
+      ...SITE_CONFIG,
+      recipes,
+    };
+    renderRouteWithConfig(route, mergedConfig);
+    return;
   }
+
+  renderRouteWithConfig(route, SITE_CONFIG);
 }
 
 if (document.readyState === "loading") {

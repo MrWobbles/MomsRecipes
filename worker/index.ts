@@ -5,10 +5,7 @@ import {
   handleAdminSessionCheck,
 } from "../functions/_lib/auth.js";
 import type { Env } from "../functions/_lib/types.js";
-import {
-  handleContactSubmission,
-  handleNewsletterSubscription,
-} from "../functions/api/inquiries.js";
+import { handleImportRecipeFromUrl } from "../functions/api/importUrl.js";
 import {
   handleBulkImportRecipes,
   handleDeleteRecipe,
@@ -16,7 +13,6 @@ import {
   handleUpsertSingleRecipe,
   loadAllMergedRecipes,
 } from "../functions/api/recipes.js";
-import { handleImportRecipeFromUrl } from "../functions/api/importUrl.js";
 
 const STRICT_CSP =
   "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
@@ -40,12 +36,14 @@ async function resolveRouteSeo(url: URL, env: Env): Promise<RouteSeoMeta> {
     const slug = url.searchParams.get("slug");
     const allRecipes = await loadAllMergedRecipes(env);
     const recipe =
-      allRecipes.find((r) => r.slug === slug) ?? allRecipes[0]!;
-    return {
-      title: `${recipe.title} (Flow-Table Recipe) — ${SITE_CONFIG.siteName}`,
-      description: recipe.subtitle,
-      canonicalPath: `/recipe.html?slug=${encodeURIComponent(recipe.slug)}`,
-    };
+      allRecipes.find((r) => r.slug === slug) ?? allRecipes[0];
+    if (recipe) {
+      return {
+        title: `${recipe.title} (Flow-Table Recipe) — ${SITE_CONFIG.siteName}`,
+        description: recipe.subtitle,
+        canonicalPath: `/recipe.html?slug=${encodeURIComponent(recipe.slug)}`,
+      };
+    }
   }
   if (path.includes("recipes")) {
     return {
@@ -61,20 +59,6 @@ async function resolveRouteSeo(url: URL, env: Env): Promise<RouteSeoMeta> {
       description:
         "Learn how horizontal ingredient-to-action recipe flow tables work.",
       canonicalPath: "/submit.html",
-    };
-  }
-  if (path.includes("about")) {
-    return {
-      title: `About Mom's Kitchen — ${SITE_CONFIG.siteName}`,
-      description: "Meet our family cooks and the story behind Mom's recipe box.",
-      canonicalPath: "/about.html",
-    };
-  }
-  if (path.includes("contact")) {
-    return {
-      title: `Contact & Share a Recipe — ${SITE_CONFIG.siteName}`,
-      description: "Send Mom a family recipe card to convert into a flow table.",
-      canonicalPath: "/contact.html",
     };
   }
   return {
@@ -122,8 +106,6 @@ async function buildSitemapXml(origin: string, env: Env): Promise<Response> {
     "/",
     "/recipes.html",
     "/submit.html",
-    "/about.html",
-    "/contact.html",
     "/privacy.html",
     "/terms.html",
   ];
@@ -194,17 +176,6 @@ export default {
     if (pathname === "/api/recipes/import-url") {
       return applySecurityHeaders(
         await handleImportRecipeFromUrl(request, env),
-        true,
-      );
-    }
-
-    // Inquiry & Newsletter endpoints
-    if (pathname === "/api/contact") {
-      return applySecurityHeaders(await handleContactSubmission(request, env), true);
-    }
-    if (pathname === "/api/subscribe") {
-      return applySecurityHeaders(
-        await handleNewsletterSubscription(request, env),
         true,
       );
     }

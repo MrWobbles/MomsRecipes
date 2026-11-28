@@ -2,9 +2,7 @@ export type RouteId =
   | "home"
   | "recipes"
   | "recipe"
-  | "about"
   | "submit"
-  | "contact"
   | "admin"
   | "privacy"
   | "terms"
@@ -21,9 +19,7 @@ export function detectRoute(): RouteId {
   if (path.includes("admin")) return "admin";
   if (path.includes("recipes")) return "recipes";
   if (path.includes("recipe")) return "recipe";
-  if (path.includes("about")) return "about";
   if (path.includes("submit")) return "submit";
-  if (path.includes("contact")) return "contact";
   if (path.includes("privacy")) return "privacy";
   if (path.includes("terms")) return "terms";
   return "404";

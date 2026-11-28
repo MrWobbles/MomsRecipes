@@ -59,7 +59,7 @@ export async function fetchAllRecipes(): Promise<{
         recipes?: RecipeItem[];
         customSlugs?: string[];
       };
-      if (Array.isArray(data.recipes) && data.recipes.length > 0) {
+      if (Array.isArray(data.recipes)) {
         return {
           recipes: data.recipes,
           customSlugs: data.customSlugs ?? [],

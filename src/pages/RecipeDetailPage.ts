@@ -8,26 +8,44 @@ import { getQueryParam } from "../utils/routing.js";
 import { esc, safeUrl } from "../utils/sanitize.js";
 import { showToast, syncPageMeta } from "../utils/seoMeta.js";
 
-function findActiveRecipe(config: SiteConfig): RecipeItem {
+function findActiveRecipe(config: SiteConfig): RecipeItem | null {
   const slug = getQueryParam("slug");
   if (slug) {
     const match = config.recipes.find((r) => r.slug === slug);
     if (match) return match;
   }
-  return config.recipes[0]!;
+  return config.recipes[0] ?? null;
 }
 
 export function renderRecipeDetailPage(config: SiteConfig): string {
   const recipe = findActiveRecipe(config);
-  const related = config.recipes
-    .filter((r) => r.slug !== recipe.slug)
-    .slice(0, 3)
-    .map((r) => renderRecipeCard(r))
-    .join("");
+  if (!recipe) {
+    return `
+      <section class="mr-phead mr-phead--center" aria-labelledby="pg-title">
+        <div class="mr-container">
+          <div class="mr-phead__inner">
+            <p class="mr-note">Recipe Box</p>
+            <h1 id="pg-title">No recipe selected yet</h1>
+            <p class="mr-phead__lede">Add your recipes in the Kitchen Studio or browse the recipe box.</p>
+            <div class="mr-hero__ctas">
+              <a class="mr-btn mr-btn--primary" href="/recipes.html">Back to Recipe Box</a>
+              <a class="mr-btn mr-btn--outline" href="/admin.html">Open Kitchen Studio</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
 
-  const highlightsHtml = recipe.highlights
-    .map((item) => `<li>${esc(item)}</li>`)
-    .join("");
+  const relatedList = config.recipes
+    .filter((r) => r.slug !== recipe.slug)
+    .slice(0, 3);
+  const relatedHtml = relatedList.map((r) => renderRecipeCard(r)).join("");
+
+  const highlightsHtml =
+    recipe.highlights.length > 0
+      ? recipe.highlights.map((item) => `<li>${esc(item)}</li>`).join("")
+      : `<li>Read left-to-right across the flow table columns above.</li>`;
 
   const notesAccordionHtml =
     recipe.stepNotes.length > 0
@@ -56,24 +74,6 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
       </div>`
       : `<p>Follow the columns from left to right in the flow table above.</p>`;
 
-  const reviewsHtml =
-    recipe.reviews.length > 0
-      ? recipe.reviews
-          .map(
-            (rev) => `
-          <div class="mr-quote mr-quote--peach">
-            <blockquote>“${esc(rev.comment)}”</blockquote>
-            <figcaption>
-              <span>
-                <strong>${esc(rev.author)}</strong>
-                <small>${esc(rev.role)} · ${"★".repeat(rev.stars)}</small>
-              </span>
-            </figcaption>
-          </div>`,
-          )
-          .join("")
-      : `<p>Have you cooked ${esc(recipe.title)}? <a href="/contact.html">Send Mom a note</a> with how it turned out!</p>`;
-
   return `
     <section class="mr-chero" aria-labelledby="pg-title">
       <div class="mr-container mr-chero__grid">
@@ -91,8 +91,6 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
           <h1 id="pg-title">${esc(recipe.title)}</h1>
           <p class="mr-phead__lede">${esc(recipe.subtitle)}</p>
           <ul class="mr-chero__meta">
-            <li><strong>★ ${recipe.rating.toFixed(1)}</strong> (${recipe.reviewCount} family notes)</li>
-            <li>Cooked ${recipe.timesCooked.toLocaleString()} times</li>
             <li>Prep ${recipe.prepMinutes}m · Cook ${recipe.cookMinutes}m</li>
             <li>From <strong>${esc(recipe.cookName)}</strong></li>
           </ul>
@@ -116,13 +114,12 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
           ${renderRecipeFlowCard(recipe.flowTable, recipe.title, "detail-flow-card")}
 
           <div class="mr-tabs" role="tablist" aria-label="Recipe sections" style="margin-top: 2rem; margin-bottom: 1.5rem;">
-            <button role="tab" id="tab-overview" aria-selected="true" aria-controls="p-overview">Mom's Tips</button>
+            <button role="tab" id="tab-overview" aria-selected="true" aria-controls="p-overview">Kitchen Notes</button>
             <button role="tab" id="tab-steps" aria-selected="false" aria-controls="p-steps" tabindex="-1">Column-by-Column Notes</button>
-            <button role="tab" id="tab-reviews" aria-selected="false" aria-controls="p-reviews" tabindex="-1">Family Notes</button>
           </div>
 
           <div id="p-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
-            <h2>Why this recipe works</h2>
+            <h2>Highlights &amp; Steps</h2>
             <ul class="mr-ticks" style="margin-block: 1rem 1.8rem;">
               ${highlightsHtml}
             </ul>
@@ -133,11 +130,6 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
           <div id="p-steps" role="tabpanel" aria-labelledby="tab-steps" tabindex="0" hidden>
             <h2 style="margin-bottom: 1rem;">Column-by-Column Breakdown</h2>
             ${notesAccordionHtml}
-          </div>
-
-          <div id="p-reviews" role="tabpanel" aria-labelledby="tab-reviews" tabindex="0" hidden>
-            <h2 style="margin-bottom: 1rem;">Family Table Reviews</h2>
-            <div class="mr-quotes">${reviewsHtml}</div>
           </div>
         </div>
 
@@ -154,10 +146,6 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                 ${esc(recipe.totalTimeLabel)} (${esc(recipe.servings)})
               </li>
-              <li>
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/></svg>
-                Both US volume &amp; gram weights included
-              </li>
             </ul>
             <button class="mr-btn mr-btn--primary mr-btn--block" type="button" id="detail-print-btn">
               Print Flow-Table Card
@@ -170,6 +158,9 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
       </div>
     </section>
 
+    ${
+      relatedList.length > 0
+        ? `
     <section class="mr-section mr-section--soft" aria-labelledby="rel-title">
       <div class="mr-container">
         <div class="mr-shead__row">
@@ -179,14 +170,18 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
           </div>
           <a class="mr-btn mr-btn--outline" href="/recipes.html">All Recipes</a>
         </div>
-        <div class="mr-cgrid">${related}</div>
+        <div class="mr-cgrid">${relatedHtml}</div>
       </div>
-    </section>
+    </section>`
+        : ""
+    }
   `;
 }
 
 export function mountRecipeDetailPage(config: SiteConfig): void {
   const recipe = findActiveRecipe(config);
+  if (!recipe) return;
+
   syncPageMeta(
     `${recipe.title} (Flow-Table Recipe) — ${config.siteName}`,
     recipe.subtitle,
@@ -249,7 +244,7 @@ export function mountRecipeDetailPage(config: SiteConfig): void {
       try {
         window.localStorage.setItem(storageKey, String(next));
       } catch {
-        // Ignore private mode storage restriction
+        // Ignore
       }
       paintSaved(next);
       showToast(
