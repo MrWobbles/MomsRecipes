@@ -1,3 +1,7 @@
+import {
+  mountNutritionPanel,
+  renderNutritionShell,
+} from "../components/NutritionPanel.js";
 import { bindAccordions, renderRecipeCard } from "../components/RecipeCard.js";
 import {
   mountRecipeFlowCard,
@@ -113,6 +117,7 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
       <div class="mr-container mr-cbody">
         <div class="mr-cbody__main">
           ${renderRecipeFlowCard(recipe.flowTable, recipe.title, "detail-flow-card")}
+          ${renderNutritionShell("recipe-nutrition-root")}
 
           <div class="mr-tabs" role="tablist" aria-label="Recipe sections" style="margin-top: 2rem; margin-bottom: 1.5rem;">
             <button role="tab" id="tab-overview" aria-selected="true" aria-controls="p-overview">Kitchen Notes</button>
@@ -196,7 +201,10 @@ export function mountRecipeDetailPage(config: SiteConfig): void {
     recipe.subtitle,
   );
 
-  mountRecipeFlowCard(recipe.flowTable, "detail-flow-card");
+  const nutritionCtrl = mountNutritionPanel(recipe, "recipe-nutrition-root");
+  mountRecipeFlowCard(recipe.flowTable, "detail-flow-card", (scale) => {
+    nutritionCtrl.setBatchScale(scale);
+  });
   bindAccordions();
 
   const tablist = document.querySelector<HTMLElement>(

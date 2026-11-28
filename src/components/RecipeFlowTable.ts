@@ -247,6 +247,7 @@ export function renderRecipeFlowCard(
 export function mountRecipeFlowCard(
   matrix: FlowTableMatrix,
   containerId = "recipe-flow-root",
+  onScaleChange?: (scale: number) => void,
 ): void {
   const root = document.getElementById(containerId);
   if (!root) return;
@@ -304,6 +305,7 @@ export function mountRecipeFlowCard(
       tableMount.innerHTML = renderFlowTableGridHtml(matrix, clamped);
       bindInteractiveCells();
     }
+    onScaleChange?.(clamped);
     if (notify) {
       const label = clamped === 0.5 ? "½×" : `${Math.round(clamped * 100) / 100}×`;
       showToast(`Scaled recipe quantities to ${label} batch.`);

@@ -248,6 +248,276 @@
   }
 }
 
+/* ==========================================================================
+   USDA FoodData Central Nutrition & Macro Breakdown Card
+   ========================================================================== */
+.mr-nutri {
+  margin-top: 1.75rem;
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-default);
+  border: 1.5px solid var(--color-border-subtle);
+  padding: clamp(1.1rem, 0.9rem + 1.2vw, 1.75rem);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  gap: 1.15rem;
+
+  &__loading {
+    text-align: center;
+    padding: 0.75rem 0.5rem;
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.85rem 1.25rem;
+
+    h2 {
+      font-size: var(--text-lg);
+      margin-top: 0.1rem;
+    }
+  }
+
+  &__meta {
+    font-size: var(--text-xs);
+    color: var(--color-text-secondary);
+    margin-top: 0.25rem;
+
+    a {
+      color: var(--color-text-sage);
+      text-decoration: underline;
+    }
+  }
+
+  &__servings-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-heading);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--color-text-primary);
+    background-color: var(--color-surface-subtle);
+    padding: 0.4rem 0.75rem;
+    border-radius: var(--radius-md);
+  }
+
+  &__servings-input {
+    width: 4rem;
+    min-height: 2rem;
+    padding: 0.2rem 0.45rem;
+    text-align: center;
+    font-weight: 700;
+  }
+
+  &__macros {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+
+    @media all and (min-width: $bp-md) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  &__macro {
+    border-radius: var(--radius-md);
+    padding: 0.85rem 0.9rem;
+    background-color: var(--color-surface-subtle);
+    border: 1.5px solid transparent;
+    display: grid;
+    gap: 0.2rem;
+
+    &--cal {
+      background-color: var(--color-surface-peach);
+      border-color: rgb(232 141 90 / 0.3);
+    }
+
+    &--carbs {
+      background-color: #f3f7ee;
+      border-color: rgb(78 154 81 / 0.28);
+    }
+
+    &--protein {
+      background-color: #eef4fa;
+      border-color: rgb(62 119 179 / 0.25);
+    }
+
+    &--fat {
+      background-color: #fdf6e7;
+      border-color: rgb(214 158 46 / 0.3);
+    }
+  }
+
+  &__macro-label {
+    font-family: var(--font-heading);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--color-text-secondary);
+  }
+
+  &__macro-val {
+    font-family: var(--font-heading);
+    font-size: clamp(1.25rem, 1.1rem + 0.6vw, 1.55rem);
+    font-weight: 700;
+    color: var(--color-text-primary);
+    line-height: 1.15;
+
+    small {
+      font-size: 0.72em;
+      font-weight: 600;
+      color: var(--color-text-secondary);
+    }
+  }
+
+  &__macro-sub {
+    font-size: 0.74rem;
+    color: var(--color-text-secondary);
+  }
+
+  &__bar-wrap {
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  &__bar {
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    display: flex;
+    background-color: var(--color-surface-subtle);
+  }
+
+  &__bar-seg {
+    height: 100%;
+
+    &--carbs {
+      background-color: #4e9a51;
+    }
+
+    &--protein {
+      background-color: #3e77b3;
+    }
+
+    &--fat {
+      background-color: #d69e2e;
+    }
+  }
+
+  &__bar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  &__dot {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    margin-right: 0.35rem;
+    vertical-align: middle;
+
+    &--carbs {
+      background-color: #4e9a51;
+    }
+
+    &--protein {
+      background-color: #3e77b3;
+    }
+
+    &--fat {
+      background-color: #d69e2e;
+    }
+  }
+
+  &__table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  &__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+
+    th,
+    td {
+      padding: 0.5rem 0.65rem;
+      border-bottom: 1px solid var(--color-border-subtle);
+      text-align: left;
+    }
+
+    thead th {
+      font-family: var(--font-heading);
+      font-size: var(--text-xs);
+      font-weight: 700;
+      color: var(--color-text-sage);
+      background-color: var(--color-surface-subtle);
+      border-bottom: 2px solid var(--color-border-flow);
+    }
+
+    &--ing {
+      font-size: var(--text-xs);
+    }
+  }
+
+  &__num {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  &__row--bold td {
+    font-weight: 700;
+  }
+
+  &__indent {
+    padding-left: 1.5rem !important;
+    color: var(--color-text-secondary);
+  }
+
+  &__ing-sub {
+    font-size: 0.74rem;
+    color: var(--color-text-secondary);
+    margin-top: 0.15rem;
+
+    a {
+      color: var(--color-text-sage);
+      text-decoration: underline;
+    }
+  }
+
+  &__unmatched {
+    font-style: italic;
+    color: var(--color-text-muted);
+  }
+
+  &__details {
+    border-top: 1.5px dashed var(--color-border-subtle);
+    padding-top: 0.85rem;
+
+    summary {
+      cursor: pointer;
+      font-family: var(--font-heading);
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--color-text-sage);
+    }
+  }
+
+  &__disclaimer {
+    font-size: 0.74rem;
+    color: var(--color-text-muted);
+    line-height: 1.45;
+  }
+}
+
 @media print {
   @page {
     margin: 0.5in;
@@ -270,6 +540,7 @@
   .mr-tabs,
   [role="tabpanel"],
   .mr-enrol,
+  .mr-nutri,
   .mr-flow-card__controls,
   .mr-flow-card__hint,
   .mr-flow-table__check {

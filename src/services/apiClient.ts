@@ -8,6 +8,7 @@ import {
   type ContactInquiryPayload,
   type NewsletterSubscribePayload,
 } from "../schemas/recipeSchema.js";
+import type { RecipeNutritionReport } from "../types/nutrition.js";
 import type { RecipeItem } from "../types/recipe.js";
 
 export interface ApiResult {
@@ -287,6 +288,43 @@ export async function importRecipeFromWebsiteUrl(
       ok: false,
       message:
         "URL import requires the Cloudflare Worker runtime (run via wrangler dev or on momsrecipebox.org).",
+    };
+  }
+}
+
+export async function fetchRecipeNutrition(recipe: RecipeItem): Promise<{
+  readonly ok: boolean;
+  readonly message?: string;
+  readonly report?: RecipeNutritionReport;
+}> {
+  try {
+    const res = await fetch("/api/nutrition", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        slug: recipe.slug,
+        servingsText: recipe.servings,
+        ingredients: recipe.flowTable.ingredients.map((i) => ({
+          amountText: i.amountText,
+          metricText: i.metricText ?? "",
+          item: i.item,
+        })),
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      message?: string;
+      report?: RecipeNutritionReport;
+    };
+    return {
+      ok: Boolean(res.ok && data.ok && data.report),
+      message: data.message,
+      report: data.report,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: "Nutrition breakdown requires the live Cloudflare Worker runtime.",
     };
   }
 }

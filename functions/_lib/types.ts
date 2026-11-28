@@ -66,4 +66,5 @@ export interface Env {
   readonly NTFY_TOPIC_URL?: string;
   readonly INQUIRY_FROM_EMAIL?: string;
   readonly INQUIRY_TO_EMAIL?: string;
+  readonly USDA_FDC_API_KEY?: string;
 }

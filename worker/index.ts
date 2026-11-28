@@ -6,6 +6,7 @@ import {
 } from "../functions/_lib/auth.js";
 import type { Env } from "../functions/_lib/types.js";
 import { handleImportRecipeFromUrl } from "../functions/api/importUrl.js";
+import { handleRecipeNutrition } from "../functions/api/nutrition.js";
 import {
   handleBulkImportRecipes,
   handleDeleteRecipe,
@@ -178,6 +179,9 @@ export default {
         await handleImportRecipeFromUrl(request, env),
         true,
       );
+    }
+    if (pathname === "/api/nutrition") {
+      return applySecurityHeaders(await handleRecipeNutrition(request, env), false);
     }
 
     const assetResponse = await env.ASSETS.fetch(request);
