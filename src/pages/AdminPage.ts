@@ -320,9 +320,12 @@ Preheat oven to 350°F (175°C)</textarea>
               <div class="mr-builder-section__head">
                 <div>
                   <h3>Right-Side Action Step Cells (Row-Spanning Columns)</h3>
-                  <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Choose which Column (1, 2, 3…) and which Ingredient Rows (Start Row → End Row) each action spans.</p>
+                  <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Choose which Column (1, 2, 3…) and which Ingredient Rows (From Row → To Row) each action spans, or use <strong>← Col / Col →</strong> and <strong>↑ / ↓</strong> to move steps around.</p>
                 </div>
-                <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-act-row-btn">+ Add Action Cell</button>
+                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                  <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="sort-act-cols-btn">Sort by Column &amp; Row</button>
+                  <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-act-row-btn">+ Add Action Cell</button>
+                </div>
               </div>
               <div class="mr-builder-rows" id="builder-act-list"></div>
             </div>
@@ -540,19 +543,80 @@ export async function mountAdminPage(): Promise<void> {
     previewEl.innerHTML = renderFlowTableGridHtml(buildCurrentMatrix(), 1);
   };
 
+  const moveArrayItem = <T>(arr: T[], fromIdx: number, toIdx: number): void => {
+    if (toIdx < 0 || toIdx >= arr.length || fromIdx === toIdx) return;
+    const [moved] = arr.splice(fromIdx, 1);
+    if (moved !== undefined) {
+      arr.splice(toIdx, 0, moved);
+    }
+  };
+
+  /**
+   * Moves an ingredient row from `fromIdx` to `toIdx` (0-based), and shifts any
+   * single-row action cells pinned to that row so they stay attached to their ingredient.
+   */
+  const moveIngredientRow = (fromIdx: number, toIdx: number): void => {
+    if (toIdx < 0 || toIdx >= ingDrafts.length || fromIdx === toIdx) return;
+    const oldRow1Based = fromIdx + 1;
+    const newRow1Based = toIdx + 1;
+
+    moveArrayItem(ingDrafts, fromIdx, toIdx);
+
+    actDrafts.forEach((act) => {
+      if (act.startRow === oldRow1Based && act.endRow === oldRow1Based) {
+        act.startRow = newRow1Based;
+        act.endRow = newRow1Based;
+      } else if (
+        fromIdx < toIdx &&
+        act.startRow === act.endRow &&
+        act.startRow > oldRow1Based &&
+        act.startRow <= newRow1Based
+      ) {
+        act.startRow -= 1;
+        act.endRow -= 1;
+      } else if (
+        fromIdx > toIdx &&
+        act.startRow === act.endRow &&
+        act.startRow >= newRow1Based &&
+        act.startRow < oldRow1Based
+      ) {
+        act.startRow += 1;
+        act.endRow += 1;
+      }
+    });
+
+    renderBuilderLists();
+    updateLivePreview();
+  };
+
+  let draggedIngIdx: number | null = null;
+  let draggedActIdx: number | null = null;
+
   const renderBuilderLists = (): void => {
     if (ingListEl) {
       ingListEl.innerHTML = ingDrafts
         .map(
           (row, idx) => `
-          <div class="mr-builder-row mr-builder-row--ing" data-ing-idx="${idx}">
-            <span class="mr-builder-row__badge">Row ${idx + 1}</span>
+          <div class="mr-builder-row mr-builder-row--ing" draggable="true" data-ing-idx="${idx}">
+            <div class="mr-builder-row__head">
+              <span class="mr-builder-row__handle" title="Drag to reorder row" aria-hidden="true">⋮⋮</span>
+              <span class="mr-builder-row__badge">Row ${idx + 1}</span>
+            </div>
             <input class="mr-input" aria-label="Row ${idx + 1} US Amount" placeholder="US (e.g. 1 cup)" value="${esc(row.amountText)}" data-ing-field="amountText" />
             <input class="mr-input" aria-label="Row ${idx + 1} Metric" placeholder="Metric (e.g. 200 g)" value="${esc(row.metricText)}" data-ing-field="metricText" />
             <input class="mr-input" aria-label="Row ${idx + 1} Ingredient" placeholder="Ingredient name" value="${esc(row.item)}" data-ing-field="item" />
-            <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-ing="${idx}" ${
-              ingDrafts.length <= 1 ? "disabled" : ""
-            }>Remove</button>
+            <div class="mr-builder-row__tools">
+              <button class="mr-builder-row__icon-btn" type="button" title="Move row up" aria-label="Move Row ${idx + 1} up" data-move-ing-up="${idx}" ${
+                idx === 0 ? "disabled" : ""
+              }>↑</button>
+              <button class="mr-builder-row__icon-btn" type="button" title="Move row down" aria-label="Move Row ${idx + 1} down" data-move-ing-down="${idx}" ${
+                idx === ingDrafts.length - 1 ? "disabled" : ""
+              }>↓</button>
+              <button class="mr-builder-row__icon-btn" type="button" title="Insert ingredient row below" aria-label="Insert row below Row ${idx + 1}" data-insert-ing="${idx}">+</button>
+              <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-ing="${idx}" ${
+                ingDrafts.length <= 1 ? "disabled" : ""
+              }>✕</button>
+            </div>
           </div>`,
         )
         .join("");
@@ -569,14 +633,85 @@ export async function mountAdminPage(): Promise<void> {
         });
       });
 
+      ingListEl.querySelectorAll<HTMLButtonElement>("[data-move-ing-up]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.moveIngUp ?? "0");
+          moveIngredientRow(idx, idx - 1);
+        });
+      });
+
+      ingListEl.querySelectorAll<HTMLButtonElement>("[data-move-ing-down]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.moveIngDown ?? "0");
+          moveIngredientRow(idx, idx + 1);
+        });
+      });
+
+      ingListEl.querySelectorAll<HTMLButtonElement>("[data-insert-ing]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.insertIng ?? "0");
+          ingDrafts.splice(idx + 1, 0, {
+            amountText: "1/2 cup",
+            metricText: "",
+            item: "new ingredient",
+          });
+          // Expand any multi-row actions that span past this inserted row
+          const insertedRow1Based = idx + 2;
+          actDrafts.forEach((act) => {
+            if (act.startRow >= insertedRow1Based) act.startRow += 1;
+            if (act.endRow >= insertedRow1Based - 1) act.endRow += 1;
+          });
+          renderBuilderLists();
+          updateLivePreview();
+        });
+      });
+
       ingListEl.querySelectorAll<HTMLButtonElement>("[data-remove-ing]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const idx = Number(btn.dataset.removeIng ?? "0");
           if (ingDrafts.length > 1) {
             ingDrafts.splice(idx, 1);
+            const maxR = ingDrafts.length;
+            actDrafts.forEach((act) => {
+              act.startRow = Math.min(maxR, Math.max(1, act.startRow));
+              act.endRow = Math.min(maxR, Math.max(act.startRow, act.endRow));
+            });
             renderBuilderLists();
             updateLivePreview();
           }
+        });
+      });
+
+      // Drag and drop for ingredient rows
+      ingListEl.querySelectorAll<HTMLElement>("[data-ing-idx]").forEach((rowEl) => {
+        rowEl.addEventListener("dragstart", (e: DragEvent) => {
+          if (e.target instanceof HTMLInputElement) {
+            e.preventDefault();
+            return;
+          }
+          draggedIngIdx = Number(rowEl.dataset.ingIdx ?? "0");
+          rowEl.classList.add("mr-builder-row--dragging");
+        });
+        rowEl.addEventListener("dragend", () => {
+          draggedIngIdx = null;
+          rowEl.classList.remove("mr-builder-row--dragging");
+        });
+        rowEl.addEventListener("dragover", (e: DragEvent) => {
+          if (draggedIngIdx === null) return;
+          e.preventDefault();
+          rowEl.classList.add("mr-builder-row--dragover");
+        });
+        rowEl.addEventListener("dragleave", () => {
+          rowEl.classList.remove("mr-builder-row--dragover");
+        });
+        rowEl.addEventListener("drop", (e: DragEvent) => {
+          e.preventDefault();
+          rowEl.classList.remove("mr-builder-row--dragover");
+          const targetIdx = Number(rowEl.dataset.ingIdx ?? "0");
+          if (draggedIngIdx !== null && draggedIngIdx !== targetIdx) {
+            moveIngredientRow(draggedIngIdx, targetIdx);
+          }
+          draggedIngIdx = null;
         });
       });
     }
@@ -585,17 +720,21 @@ export async function mountAdminPage(): Promise<void> {
       actListEl.innerHTML = actDrafts
         .map(
           (act, idx) => `
-          <div class="mr-builder-row mr-builder-row--act" data-act-idx="${idx}">
+          <div class="mr-builder-row mr-builder-row--act" draggable="true" data-act-idx="${idx}">
+            <div class="mr-builder-row__head">
+              <span class="mr-builder-row__handle" title="Drag to reorder action step" aria-hidden="true">⋮⋮</span>
+              <span class="mr-builder-row__badge">Step ${idx + 1}</span>
+            </div>
             <label style="font-size: var(--text-xs); font-weight: 700;">
               Col #
-              <input class="mr-input" type="number" min="1" max="10" value="${act.columnIndex}" data-act-field="columnIndex" />
+              <input class="mr-input" type="number" min="1" max="12" value="${act.columnIndex}" data-act-field="columnIndex" />
             </label>
             <label style="font-size: var(--text-xs); font-weight: 700;">
-              From Row #
+              From Row
               <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.startRow}" data-act-field="startRow" />
             </label>
             <label style="font-size: var(--text-xs); font-weight: 700;">
-              To Row #
+              To Row
               <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.endRow}" data-act-field="endRow" />
             </label>
             <label style="font-size: var(--text-xs); font-weight: 700;">
@@ -606,9 +745,21 @@ export async function mountAdminPage(): Promise<void> {
               Temp / Time Note
               <input class="mr-input" placeholder="e.g. 350°F · 35 min" value="${esc(act.detail)}" data-act-field="detail" />
             </label>
-            <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-act="${idx}" ${
-              actDrafts.length <= 1 ? "disabled" : ""
-            }>Remove</button>
+            <div class="mr-builder-row__tools">
+              <button class="mr-builder-row__icon-btn" type="button" title="Move step one column left" aria-label="Move Step ${idx + 1} one column left" data-shift-col-left="${idx}" ${
+                act.columnIndex <= 1 ? "disabled" : ""
+              }>← Col</button>
+              <button class="mr-builder-row__icon-btn" type="button" title="Move step one column right" aria-label="Move Step ${idx + 1} one column right" data-shift-col-right="${idx}">Col →</button>
+              <button class="mr-builder-row__icon-btn" type="button" title="Move step up in list" aria-label="Move Step ${idx + 1} up" data-move-act-up="${idx}" ${
+                idx === 0 ? "disabled" : ""
+              }>↑</button>
+              <button class="mr-builder-row__icon-btn" type="button" title="Move step down in list" aria-label="Move Step ${idx + 1} down" data-move-act-down="${idx}" ${
+                idx === actDrafts.length - 1 ? "disabled" : ""
+              }>↓</button>
+              <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-act="${idx}" ${
+                actDrafts.length <= 1 ? "disabled" : ""
+              }>✕</button>
+            </div>
           </div>`,
         )
         .join("");
@@ -629,6 +780,48 @@ export async function mountAdminPage(): Promise<void> {
         });
       });
 
+      actListEl.querySelectorAll<HTMLButtonElement>("[data-shift-col-left]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.shiftColLeft ?? "0");
+          const draft = actDrafts[idx];
+          if (draft && draft.columnIndex > 1) {
+            draft.columnIndex -= 1;
+            renderBuilderLists();
+            updateLivePreview();
+          }
+        });
+      });
+
+      actListEl.querySelectorAll<HTMLButtonElement>("[data-shift-col-right]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.shiftColRight ?? "0");
+          const draft = actDrafts[idx];
+          if (draft && draft.columnIndex < 12) {
+            draft.columnIndex += 1;
+            renderBuilderLists();
+            updateLivePreview();
+          }
+        });
+      });
+
+      actListEl.querySelectorAll<HTMLButtonElement>("[data-move-act-up]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.moveActUp ?? "0");
+          moveArrayItem(actDrafts, idx, idx - 1);
+          renderBuilderLists();
+          updateLivePreview();
+        });
+      });
+
+      actListEl.querySelectorAll<HTMLButtonElement>("[data-move-act-down]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.moveActDown ?? "0");
+          moveArrayItem(actDrafts, idx, idx + 1);
+          renderBuilderLists();
+          updateLivePreview();
+        });
+      });
+
       actListEl.querySelectorAll<HTMLButtonElement>("[data-remove-act]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const idx = Number(btn.dataset.removeAct ?? "0");
@@ -637,6 +830,41 @@ export async function mountAdminPage(): Promise<void> {
             renderBuilderLists();
             updateLivePreview();
           }
+        });
+      });
+
+      // Drag and drop for action step rows
+      actListEl.querySelectorAll<HTMLElement>("[data-act-idx]").forEach((rowEl) => {
+        rowEl.addEventListener("dragstart", (e: DragEvent) => {
+          if (e.target instanceof HTMLInputElement) {
+            e.preventDefault();
+            return;
+          }
+          draggedActIdx = Number(rowEl.dataset.actIdx ?? "0");
+          rowEl.classList.add("mr-builder-row--dragging");
+        });
+        rowEl.addEventListener("dragend", () => {
+          draggedActIdx = null;
+          rowEl.classList.remove("mr-builder-row--dragging");
+        });
+        rowEl.addEventListener("dragover", (e: DragEvent) => {
+          if (draggedActIdx === null) return;
+          e.preventDefault();
+          rowEl.classList.add("mr-builder-row--dragover");
+        });
+        rowEl.addEventListener("dragleave", () => {
+          rowEl.classList.remove("mr-builder-row--dragover");
+        });
+        rowEl.addEventListener("drop", (e: DragEvent) => {
+          e.preventDefault();
+          rowEl.classList.remove("mr-builder-row--dragover");
+          const targetIdx = Number(rowEl.dataset.actIdx ?? "0");
+          if (draggedActIdx !== null && draggedActIdx !== targetIdx) {
+            moveArrayItem(actDrafts, draggedActIdx, targetIdx);
+            renderBuilderLists();
+            updateLivePreview();
+          }
+          draggedActIdx = null;
         });
       });
     }
@@ -784,6 +1012,20 @@ export async function mountAdminPage(): Promise<void> {
     });
     renderBuilderLists();
     updateLivePreview();
+  });
+
+  document.getElementById("sort-act-cols-btn")?.addEventListener("click", () => {
+    actDrafts.sort((a, b) => a.columnIndex - b.columnIndex || a.startRow - b.startRow);
+    // Normalize column numbers to contiguous 1..N without gaps
+    const uniqueCols = Array.from(new Set(actDrafts.map((a) => a.columnIndex))).sort(
+      (a, b) => a - b,
+    );
+    actDrafts.forEach((act) => {
+      act.columnIndex = uniqueCols.indexOf(act.columnIndex) + 1;
+    });
+    renderBuilderLists();
+    updateLivePreview();
+    showToast("Sorted action steps left-to-right by Column & Row.");
   });
 
   // Refresh Managed Recipe List

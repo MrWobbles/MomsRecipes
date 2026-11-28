@@ -87,6 +87,45 @@
   border-radius: var(--radius-md);
   background-color: var(--color-surface-subtle);
   align-items: center;
+  border: 2px solid transparent;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+
+  &--dragging {
+    opacity: 0.55;
+    border-color: var(--color-action-primary);
+  }
+
+  &--dragover {
+    border-color: var(--color-border-flow);
+    background-color: var(--color-surface-sage);
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  &__handle {
+    cursor: grab;
+    user-select: none;
+    font-size: 1.1rem;
+    line-height: 1;
+    padding: 0.25rem 0.35rem;
+    color: var(--color-text-muted);
+    border-radius: 6px;
+
+    &:hover {
+      color: var(--color-text-primary);
+      background-color: var(--color-surface-default);
+    }
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
 
   &__badge {
     font-family: var(--font-heading);
@@ -97,6 +136,45 @@
     padding: 0.25rem 0.6rem;
     border-radius: var(--radius-btn);
     width: max-content;
+    white-space: nowrap;
+  }
+
+  &__tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    justify-self: end;
+  }
+
+  &__icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.15rem;
+    min-height: 2.15rem;
+    padding: 0.25rem 0.45rem;
+    border-radius: 8px;
+    border: 1.5px solid var(--color-border-control);
+    background-color: var(--color-surface-default);
+    font-family: var(--font-heading);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    line-height: 1;
+    color: var(--color-text-primary);
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out);
+
+    &:hover:not(:disabled) {
+      background-color: var(--color-surface-peach);
+      border-color: var(--color-brand-primary);
+    }
+
+    &:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
   }
 }
 
@@ -143,10 +221,10 @@
   }
 
   .mr-builder-row--ing {
-    grid-template-columns: auto 9rem 10rem minmax(0, 1fr) auto;
+    grid-template-columns: auto 8.5rem 9rem minmax(0, 1fr) auto;
   }
 
   .mr-builder-row--act {
-    grid-template-columns: 7rem 8rem 8rem 11rem minmax(0, 1fr) auto;
+    grid-template-columns: auto 5.5rem 6.5rem 6.5rem 10rem minmax(0, 1fr) auto;
   }
 }
