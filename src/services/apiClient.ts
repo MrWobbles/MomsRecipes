@@ -1,8 +1,8 @@
 import { SITE_CONFIG } from "../configs/siteConfig.js";
 import {
-  BulkRecipesImportSchema,
   ContactInquirySchema,
   NewsletterSubscribeSchema,
+  parseAndNormalizeBulkRecipes,
   RecipeItemSchema,
   type AdminLoginPayload,
   type ContactInquiryPayload,
@@ -152,20 +152,20 @@ export async function logoutAdmin(): Promise<void> {
 }
 
 export async function saveSingleRecipe(recipe: unknown): Promise<ApiResult> {
-  const parsed = RecipeItemSchema.safeParse(recipe);
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
+  const normalized = parseAndNormalizeBulkRecipes(recipe);
+  if (!normalized.ok) {
     return {
       ok: false,
-      message: `${first?.path.join(".") || "recipe"}: ${first?.message ?? "Invalid recipe."}`,
+      message: normalized.error,
     };
   }
+  const cleanRecipe = normalized.recipes[0]!;
   try {
     const res = await fetch("/api/recipes", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(parsed.data),
+      body: JSON.stringify(cleanRecipe),
     });
     const data = (await res.json()) as { ok?: boolean; message?: string };
     if (res.ok && data.ok) {
@@ -174,12 +174,12 @@ export async function saveSingleRecipe(recipe: unknown): Promise<ApiResult> {
     return { ok: false, message: data.message ?? "Failed to save recipe." };
   } catch {
     const existing = getLocalCustomRecipes().filter(
-      (r) => r.slug !== parsed.data.slug,
+      (r) => r.slug !== cleanRecipe.slug,
     );
-    setLocalCustomRecipes([parsed.data, ...existing]);
+    setLocalCustomRecipes([cleanRecipe, ...existing]);
     return {
       ok: true,
-      message: `Saved "${parsed.data.title}" to local recipe store.`,
+      message: `Saved "${cleanRecipe.title}" to local recipe store.`,
     };
   }
 }
@@ -187,21 +187,24 @@ export async function saveSingleRecipe(recipe: unknown): Promise<ApiResult> {
 export async function bulkImportRecipes(rawJsonText: string): Promise<ApiResult> {
   let rawObj: unknown;
   try {
-    rawObj = JSON.parse(rawJsonText);
+    // Strip BOM or markdown code fences if user pasted ```json ... ```
+    const cleanedText = rawJsonText
+      .trim()
+      .replace(/^\uFEFF/, "")
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
+    rawObj = JSON.parse(cleanedText);
   } catch {
     return {
       ok: false,
       message: "Invalid JSON syntax — check for missing quotes or trailing commas.",
     };
   }
-  const parsed = BulkRecipesImportSchema.safeParse(rawObj);
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
+  const normalized = parseAndNormalizeBulkRecipes(rawObj);
+  if (!normalized.ok) {
     return {
       ok: false,
-      message: `Validation error at ${first?.path.join(".") || "root"}: ${
-        first?.message ?? "Invalid schema."
-      }`,
+      message: normalized.error,
     };
   }
 
@@ -210,7 +213,7 @@ export async function bulkImportRecipes(rawJsonText: string): Promise<ApiResult>
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(rawObj),
+      body: JSON.stringify(normalized.recipes),
     });
     const data = (await res.json()) as { ok?: boolean; message?: string };
     if (res.ok && data.ok) {
@@ -218,11 +221,7 @@ export async function bulkImportRecipes(rawJsonText: string): Promise<ApiResult>
     }
     return { ok: false, message: data.message ?? "Bulk import failed." };
   } catch {
-    const list: readonly RecipeItem[] = Array.isArray(parsed.data)
-      ? parsed.data
-      : "recipes" in parsed.data
-        ? parsed.data.recipes
-        : [parsed.data];
+    const list = normalized.recipes;
     const existing = getLocalCustomRecipes();
     const map = new Map<string, RecipeItem>();
     for (const r of list) map.set(r.slug, r);

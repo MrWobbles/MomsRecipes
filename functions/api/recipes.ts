@@ -1,6 +1,6 @@
 import { SITE_CONFIG } from "../../src/configs/siteConfig.js";
 import {
-  BulkRecipesImportSchema,
+  parseAndNormalizeBulkRecipes,
   RecipeItemSchema,
 } from "../../src/schemas/recipeSchema.js";
 import type { RecipeItem } from "../../src/types/recipe.js";
@@ -87,20 +87,18 @@ export async function handleUpsertSingleRecipe(
 
   try {
     const raw: unknown = await request.json();
-    const parsed = RecipeItemSchema.safeParse(raw);
-    if (!parsed.success) {
-      const firstIssue = parsed.error.issues[0];
-      const pathLabel = firstIssue?.path.join(".") || "recipe";
+    const normalized = parseAndNormalizeBulkRecipes(raw);
+    if (!normalized.ok) {
       return jsonResponse(
         {
           ok: false,
-          message: `${pathLabel}: ${firstIssue?.message ?? "Invalid recipe format."}`,
+          message: normalized.error,
         },
         400,
       );
     }
 
-    const newRecipe: RecipeItem = parsed.data;
+    const newRecipe: RecipeItem = normalized.recipes[0]!;
     const existing = await loadCustomRecipesFromKv(env);
     const updated = [
       newRecipe,
@@ -135,24 +133,18 @@ export async function handleBulkImportRecipes(
 
   try {
     const raw: unknown = await request.json();
-    const parsed = BulkRecipesImportSchema.safeParse(raw);
-    if (!parsed.success) {
-      const firstIssue = parsed.error.issues[0];
-      const pathLabel = firstIssue?.path.join(".") || "json";
+    const normalized = parseAndNormalizeBulkRecipes(raw);
+    if (!normalized.ok) {
       return jsonResponse(
         {
           ok: false,
-          message: `Validation error at ${pathLabel}: ${firstIssue?.message ?? "Invalid recipe JSON."}`,
+          message: normalized.error,
         },
         400,
       );
     }
 
-    const incomingList: readonly RecipeItem[] = Array.isArray(parsed.data)
-      ? parsed.data
-      : "recipes" in parsed.data
-        ? parsed.data.recipes
-        : [parsed.data];
+    const incomingList: readonly RecipeItem[] = normalized.recipes;
 
     const existing = await loadCustomRecipesFromKv(env);
     const mergedMap = new Map<string, RecipeItem>();
