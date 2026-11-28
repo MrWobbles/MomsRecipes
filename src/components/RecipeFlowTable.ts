@@ -2,35 +2,75 @@ import type { FlowActionCell, FlowIngredientRow, FlowTableMatrix } from "../type
 import { esc } from "../utils/sanitize.js";
 import { showToast } from "../utils/seoMeta.js";
 
-function formatScaledValue(val: number): string {
+function formatScaledValue(val: number, useFractions = true): string {
   const rounded = Math.round(val * 100) / 100;
-  if (Math.abs(rounded - 0.25) < 0.02) return "1/4";
-  if (Math.abs(rounded - 0.33) < 0.03) return "1/3";
-  if (Math.abs(rounded - 0.5) < 0.02) return "1/2";
-  if (Math.abs(rounded - 0.67) < 0.03) return "2/3";
-  if (Math.abs(rounded - 0.75) < 0.02) return "3/4";
+  if (useFractions) {
+    const whole = Math.floor(rounded);
+    const frac = rounded - whole;
+    let fracStr = "";
+    if (Math.abs(frac - 0.125) < 0.02) fracStr = "1/8";
+    else if (Math.abs(frac - 0.25) < 0.02) fracStr = "1/4";
+    else if (Math.abs(frac - 0.33) < 0.03) fracStr = "1/3";
+    else if (Math.abs(frac - 0.5) < 0.02) fracStr = "1/2";
+    else if (Math.abs(frac - 0.67) < 0.03) fracStr = "2/3";
+    else if (Math.abs(frac - 0.75) < 0.02) fracStr = "3/4";
+    if (fracStr) {
+      return whole > 0 ? `${whole} ${fracStr}` : fracStr;
+    }
+  }
   return String(rounded);
 }
 
+function parseLeadingQuantity(text: string): { qty: number; rest: string } | null {
+  const trimmed = text.trim();
+  const mixed = /^(\d+)\s+(\d+)\/(\d+)(.*)$/.exec(trimmed);
+  if (mixed) {
+    const whole = Number(mixed[1]);
+    const num = Number(mixed[2]);
+    const den = Number(mixed[3]);
+    if (den > 0) return { qty: whole + num / den, rest: mixed[4] ?? "" };
+  }
+  const frac = /^(\d+)\/(\d+)(.*)$/.exec(trimmed);
+  if (frac) {
+    const num = Number(frac[1]);
+    const den = Number(frac[2]);
+    if (den > 0) return { qty: num / den, rest: frac[3] ?? "" };
+  }
+  const dec = /^(\d+(?:\.\d+)?)(.*)$/.exec(trimmed);
+  if (dec) {
+    const num = Number(dec[1]);
+    if (Number.isFinite(num)) return { qty: num, rest: dec[2] ?? "" };
+  }
+  return null;
+}
+
+function scaleAmountString(rawText: string, scale: number, useFractions: boolean): string {
+  if (scale === 1) return rawText;
+  const parsed = parseLeadingQuantity(rawText);
+  if (!parsed) return rawText;
+  return `${formatScaledValue(parsed.qty * scale, useFractions)}${parsed.rest}`;
+}
+
 function renderIngredientText(ing: FlowIngredientRow, scale: number): string {
-  const usText =
-    ing.baseAmount !== undefined && ing.unit
-      ? `${formatScaledValue(ing.baseAmount * scale)} ${ing.unit}`
-      : ing.amountText;
+  let usText: string;
+  if (scale === 1) {
+    usText = ing.amountText;
+  } else if (ing.baseAmount !== undefined && ing.unit) {
+    usText = `${formatScaledValue(ing.baseAmount * scale, true)} ${ing.unit}`;
+  } else {
+    usText = scaleAmountString(ing.amountText, scale, true);
+  }
 
   let metricPart = "";
   if (ing.baseMetric !== undefined && ing.metricUnit) {
-    const scaledMetric = formatScaledValue(ing.baseMetric * scale);
-    if (ing.metricText && ing.metricText.includes(";")) {
-      metricPart = ` (${scaledMetric} ${ing.metricUnit})`;
-    } else {
-      metricPart = ` (${scaledMetric} ${ing.metricUnit})`;
-    }
     if (scale === 1 && ing.metricText) {
       metricPart = ` (${ing.metricText})`;
+    } else {
+      const scaledMetric = formatScaledValue(ing.baseMetric * scale, false);
+      metricPart = ` (${scaledMetric} ${ing.metricUnit})`;
     }
   } else if (ing.metricText) {
-    metricPart = ` (${ing.metricText})`;
+    metricPart = ` (${scaleAmountString(ing.metricText, scale, false)})`;
   }
 
   return `<span class="mr-flow-table__qty">${esc(usText)}</span><span class="mr-flow-table__metric">${esc(
@@ -174,6 +214,21 @@ export function renderRecipeFlowCard(
             <button class="mr-flow-card__scale-btn" type="button" aria-pressed="false" data-flow-scale="0.5">½×</button>
             <button class="mr-flow-card__scale-btn" type="button" aria-pressed="true" data-flow-scale="1">1×</button>
             <button class="mr-flow-card__scale-btn" type="button" aria-pressed="false" data-flow-scale="2">2×</button>
+            <label class="mr-flow-card__scale-custom" title="Enter any custom multiplier (e.g. 1.5, 3, 0.75)">
+              <span class="mr-sr-only">Custom multiplier</span>
+              <input
+                class="mr-flow-card__scale-input"
+                type="number"
+                inputmode="decimal"
+                min="0.1"
+                max="100"
+                step="any"
+                value="1"
+                aria-label="Custom batch multiplier"
+                data-flow-scale-input
+              />
+              <span class="mr-flow-card__scale-x" aria-hidden="true">×</span>
+            </label>
           </div>
           <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" data-flow-print>Print Table</button>
         </div>
@@ -198,6 +253,8 @@ export function mountRecipeFlowCard(
 
   const tableMount = root.querySelector<HTMLElement>("[data-flow-table-mount]");
   const scaleBtns = root.querySelectorAll<HTMLButtonElement>("[data-flow-scale]");
+  const scaleInput = root.querySelector<HTMLInputElement>("[data-flow-scale-input]");
+  const scaleCustomWrap = scaleInput?.closest<HTMLElement>(".mr-flow-card__scale-custom");
   const printBtn = root.querySelector<HTMLButtonElement>("[data-flow-print]");
 
   const bindInteractiveCells = (): void => {
@@ -229,16 +286,51 @@ export function mountRecipeFlowCard(
 
   bindInteractiveCells();
 
+  const applyScale = (rawScale: number, notify: boolean, syncInputValue: boolean): void => {
+    if (!Number.isFinite(rawScale) || rawScale <= 0) return;
+    const clamped = Math.min(100, Math.max(0.05, rawScale));
+    let matchedPreset = false;
+    scaleBtns.forEach((b) => {
+      const presetVal = Number(b.dataset.flowScale ?? "1");
+      const isMatch = Math.abs(presetVal - clamped) < 0.001;
+      b.setAttribute("aria-pressed", String(isMatch));
+      if (isMatch) matchedPreset = true;
+    });
+    scaleCustomWrap?.classList.toggle("mr-flow-card__scale-custom--active", !matchedPreset);
+    if (syncInputValue && scaleInput) {
+      scaleInput.value = String(clamped);
+    }
+    if (tableMount) {
+      tableMount.innerHTML = renderFlowTableGridHtml(matrix, clamped);
+      bindInteractiveCells();
+    }
+    if (notify) {
+      const label = clamped === 0.5 ? "½×" : `${Math.round(clamped * 100) / 100}×`;
+      showToast(`Scaled recipe quantities to ${label} batch.`);
+    }
+  };
+
   scaleBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const scale = Number(btn.dataset.flowScale ?? "1");
-      scaleBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-      if (tableMount) {
-        tableMount.innerHTML = renderFlowTableGridHtml(matrix, scale);
-        bindInteractiveCells();
-      }
-      showToast(`Scaled recipe quantities to ${scale === 0.5 ? "½×" : `${scale}×`} batch.`);
+      applyScale(scale, true, true);
     });
+  });
+
+  scaleInput?.addEventListener("input", () => {
+    const val = Number(scaleInput.value);
+    if (Number.isFinite(val) && val > 0) {
+      applyScale(val, false, false);
+    }
+  });
+
+  scaleInput?.addEventListener("change", () => {
+    const val = Number(scaleInput.value);
+    if (Number.isFinite(val) && val > 0) {
+      applyScale(val, true, true);
+    } else {
+      applyScale(1, false, true);
+    }
   });
 
   printBtn?.addEventListener("click", () => {
