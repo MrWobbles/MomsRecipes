@@ -136,6 +136,32 @@ export function renderInteractiveFlowCanvas(
     )
     .join("");
 
+  const colHeadsHtml = Array.from({ length: colCount }, (_, cIdx) => {
+    const colNum = cIdx + 1;
+    return `
+      <th class="mr-vtable__colhead" data-v-col-head="${cIdx}">
+        <div class="mr-vtable__colhead-bar">
+          <span>Col ${colNum}</span>
+          <div class="mr-vtable__colhead-btns">
+            <button type="button" class="mr-vtable__col-btn" data-v-insert-col="${colNum}" title="Insert column after Col ${colNum}" aria-label="Insert column after Column ${colNum}" ${
+              colCount >= 12 ? "disabled" : ""
+            }>+</button>
+            <button type="button" class="mr-vtable__col-btn mr-vtable__col-btn--danger" data-v-del-col="${colNum}" title="Delete Column ${colNum}" aria-label="Delete Column ${colNum}" ${
+              colCount <= 1 ? "disabled" : ""
+            }>✕</button>
+          </div>
+        </div>
+      </th>
+    `;
+  }).join("");
+
+  const colHeaderRowHtml = `
+    <tr>
+      <th class="mr-vtable__colhead mr-vtable__colhead--ing">Ingredients (${ingredients.length} rows)</th>
+      ${colHeadsHtml}
+    </tr>
+  `;
+
   // Build coordinate coverage map (0-based row, 0-based col)
   const covered: boolean[][] = Array.from({ length: rowCount }, () =>
     Array.from({ length: colCount }, () => false),
@@ -227,7 +253,7 @@ export function renderInteractiveFlowCanvas(
       </div>
       <div class="mr-flow-wrap">
         <table class="mr-vtable" aria-label="Interactive flow-table editor">
-          <thead>${prepHtml}</thead>
+          <thead>${prepHtml}${colHeaderRowHtml}</thead>
           <tbody>${rowsHtml}</tbody>
         </table>
       </div>
@@ -294,6 +320,69 @@ export function renderInteractiveFlowCanvas(
   mountEl.querySelector("#vcanvas-edit-banners")?.addEventListener("click", openBannersModal);
   mountEl.querySelectorAll<HTMLElement>("[data-v-prep]").forEach((th) => {
     th.addEventListener("click", openBannersModal);
+  });
+
+  // 1b. Inline Column Header buttons (+ insert column, ✕ delete column)
+  mountEl.querySelectorAll<HTMLButtonElement>("[data-v-insert-col]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const afterCol = Number(btn.dataset.vInsertCol ?? "1");
+      if (colCount >= 12) {
+        callbacks.onNotify("Maximum of 12 step columns reached.");
+        return;
+      }
+      if (afterCol < colCount) {
+        // Shift columns to the right by +1, creating a clean empty column in between
+        actions.forEach((a) => {
+          if (a.columnIndex > afterCol) {
+            a.columnIndex += 1;
+          }
+        });
+        callbacks.onSyncAll();
+        callbacks.onNotify(`Inserted Column ${afterCol + 1} — tap any "+ step" cell to add a step.`);
+      } else {
+        // Appending a new column at the right end
+        const newCol = colCount + 1;
+        actions.push({
+          columnIndex: newCol,
+          startRow: 1,
+          endRow: ingredients.length,
+          verb: "mix",
+          detail: "",
+        });
+        const newIdx = actions.length - 1;
+        callbacks.onSyncAll();
+        openActionModal(newIdx, ingredients.length, actions, callbacks);
+      }
+    });
+  });
+
+  mountEl.querySelectorAll<HTMLButtonElement>("[data-v-del-col]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (colCount <= 1) return;
+      const targetCol = Number(btn.dataset.vDelCol ?? "1");
+      // Remove all actions in targetCol, and shift higher columns left by 1
+      for (let i = actions.length - 1; i >= 0; i--) {
+        const a = actions[i];
+        if (!a) continue;
+        if (a.columnIndex === targetCol) {
+          actions.splice(i, 1);
+        } else if (a.columnIndex > targetCol) {
+          a.columnIndex -= 1;
+        }
+      }
+      // Keep at least one default action if the entire table would otherwise have 0 actions
+      if (actions.length === 0) {
+        actions.push({
+          columnIndex: 1,
+          startRow: 1,
+          endRow: ingredients.length,
+          verb: "mix",
+          detail: "",
+        });
+      }
+      callbacks.onSyncAll();
+      callbacks.onNotify(`Deleted Column ${targetCol}.`);
+    });
   });
 
   // 2. Click-to-edit Ingredient cells
@@ -405,9 +494,22 @@ export function renderInteractiveFlowCanvas(
         // Ignore
       }
 
-      const rowRects = Array.from(
-        mountEl.querySelectorAll<HTMLElement>("[data-v-row-tr]"),
-      ).map((tr, i) => ({ row1Based: i + 1, rect: tr.getBoundingClientRect() }));
+      const rowTrs = Array.from(mountEl.querySelectorAll<HTMLElement>("[data-v-row-tr]"));
+      const rowRects = rowTrs.map((tr, i) => ({
+        row1Based: i + 1,
+        tr,
+        rect: tr.getBoundingClientRect(),
+      }));
+
+      const cellRect = cellEl?.getBoundingClientRect();
+
+      // Create floating resize indicator box so the user sees exactly where the span will stop
+      const ghostEl = document.createElement("div");
+      ghostEl.className = `mr-vtable-resize-ghost mr-vtable-resize-ghost--${edge}`;
+      const badgeEl = document.createElement("span");
+      badgeEl.className = "mr-vtable-resize-ghost__badge";
+      ghostEl.appendChild(badgeEl);
+      document.body.appendChild(ghostEl);
 
       const getRowAtY = (clientY: number): number => {
         for (const entry of rowRects) {
@@ -422,6 +524,40 @@ export function renderInteractiveFlowCanvas(
       let nextStart = act.startRow;
       let nextEnd = act.endRow;
 
+      const updateResizeVisuals = (): void => {
+        rowRects.forEach((entry) => {
+          const inSpan = entry.row1Based >= nextStart && entry.row1Based <= nextEnd;
+          entry.tr.classList.toggle("mr-vtable__row--resize-target", inSpan);
+          entry.tr.classList.toggle(
+            "mr-vtable__row--resize-edge-top",
+            edge === "top" && entry.row1Based === nextStart,
+          );
+          entry.tr.classList.toggle(
+            "mr-vtable__row--resize-edge-bottom",
+            edge === "bottom" && entry.row1Based === nextEnd,
+          );
+        });
+
+        const startEntry = rowRects[nextStart - 1];
+        const endEntry = rowRects[nextEnd - 1];
+        if (cellRect && startEntry && endEntry) {
+          const topPx = startEntry.rect.top;
+          const heightPx = Math.max(24, endEntry.rect.bottom - startEntry.rect.top);
+          ghostEl.style.left = `${cellRect.left}px`;
+          ghostEl.style.width = `${cellRect.width}px`;
+          ghostEl.style.top = `${topPx}px`;
+          ghostEl.style.height = `${heightPx}px`;
+        }
+
+        const spanCount = nextEnd - nextStart + 1;
+        badgeEl.textContent =
+          nextStart === nextEnd
+            ? `Row ${nextStart} (1 row)`
+            : `Rows ${nextStart}–${nextEnd} (${spanCount} rows)`;
+      };
+
+      updateResizeVisuals();
+
       const onMove = (ev: PointerEvent): void => {
         ev.preventDefault();
         const hoveredRow = getRowAtY(ev.clientY);
@@ -430,6 +566,7 @@ export function renderInteractiveFlowCanvas(
         } else {
           nextEnd = Math.max(act.startRow, Math.min(ingredients.length, hoveredRow));
         }
+        updateResizeVisuals();
       };
 
       const onEnd = (ev: PointerEvent): void => {
@@ -442,6 +579,14 @@ export function renderInteractiveFlowCanvas(
           // Ignore
         }
         cellEl?.classList.remove("mr-vtable__action--active");
+        ghostEl.remove();
+        rowRects.forEach((entry) => {
+          entry.tr.classList.remove(
+            "mr-vtable__row--resize-target",
+            "mr-vtable__row--resize-edge-top",
+            "mr-vtable__row--resize-edge-bottom",
+          );
+        });
         if (nextStart !== act.startRow || nextEnd !== act.endRow) {
           act.startRow = nextStart;
           act.endRow = nextEnd;
