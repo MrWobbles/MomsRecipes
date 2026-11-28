@@ -390,9 +390,13 @@ function normalizeSingleRecipeCandidate(
         ? obj.cookAvatarUrl.trim()
         : "https://images.pexels.com/photos/1181742/pexels-photo-1181742.jpeg?auto=compress&cs=tinysrgb&w=160&h=160&fit=crop",
     heroImageUrl:
-      typeof obj.heroImageUrl === "string" && obj.heroImageUrl.trim()
+      typeof obj.heroImageUrl === "string" &&
+      obj.heroImageUrl.trim() &&
+      !obj.heroImageUrl.includes("pexels.com/photos/45202/brownie")
         ? obj.heroImageUrl.trim()
-        : typeof obj.image === "string" && obj.image.trim()
+        : typeof obj.image === "string" &&
+            obj.image.trim() &&
+            !obj.image.includes("pexels.com/photos/45202/brownie")
           ? obj.image.trim()
           : "/images/recipe-placeholder.jpg",
     heroImageAlt:

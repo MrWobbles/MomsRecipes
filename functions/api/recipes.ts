@@ -9,6 +9,8 @@ import { getTenantsKv, putJsonKv } from "../_lib/storage.js";
 import type { Env } from "../_lib/types.js";
 
 const CUSTOM_RECIPES_KV_KEY = "recipes:custom:v1";
+const OLD_BROWNIE_PLACEHOLDER_FRAGMENT = "pexels.com/photos/45202/brownie";
+const NEW_PLACEHOLDER_URL = "/images/recipe-placeholder.jpg";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -31,11 +33,27 @@ export async function loadCustomRecipesFromKv(
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     const valid: RecipeItem[] = [];
+    let needsMigrationWrite = false;
     for (const item of parsed) {
       const check = RecipeItemSchema.safeParse(item);
       if (check.success) {
-        valid.push(check.data);
+        const recipe = check.data;
+        if (
+          !recipe.heroImageUrl ||
+          recipe.heroImageUrl.includes(OLD_BROWNIE_PLACEHOLDER_FRAGMENT)
+        ) {
+          valid.push({
+            ...recipe,
+            heroImageUrl: NEW_PLACEHOLDER_URL,
+          });
+          needsMigrationWrite = true;
+        } else {
+          valid.push(recipe);
+        }
       }
+    }
+    if (needsMigrationWrite) {
+      await putJsonKv(kv, CUSTOM_RECIPES_KV_KEY, valid);
     }
     return valid;
   } catch {

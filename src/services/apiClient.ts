@@ -32,7 +32,11 @@ function getLocalCustomRecipes(): RecipeItem[] {
     return parsed
       .map((item) => RecipeItemSchema.safeParse(item))
       .filter((r) => r.success)
-      .map((r) => r.data);
+      .map((r) =>
+        r.data.heroImageUrl.includes("pexels.com/photos/45202/brownie")
+          ? { ...r.data, heroImageUrl: "/images/recipe-placeholder.jpg" }
+          : r.data,
+      );
   } catch {
     return [];
   }
