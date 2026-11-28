@@ -288,7 +288,7 @@ function renderStudioDashboardHtml(email: string): string {
               </div>
               <div class="mr-field">
                 <label class="mr-field__label" for="b-image">Photo URL</label>
-                <input class="mr-input" id="b-image" name="heroImageUrl" value="https://images.pexels.com/photos/45202/brownie-dessert-cake-sweet-45202.jpeg?auto=compress&cs=tinysrgb&w=900&h=640&fit=crop" />
+                <input class="mr-input" id="b-image" name="heroImageUrl" value="/images/recipe-placeholder.jpg" />
               </div>
             </div>
 
@@ -866,9 +866,9 @@ export async function mountAdminPage(): Promise<void> {
       cookRole: "Family Kitchen Contributor",
       cookAvatarUrl:
         "https://images.pexels.com/photos/1181742/pexels-photo-1181742.jpeg?auto=compress&cs=tinysrgb&w=160&h=160&fit=crop",
-      heroImageUrl: (
-        (document.getElementById("b-image") as HTMLInputElement)?.value ?? ""
-      ).trim(),
+      heroImageUrl:
+        ((document.getElementById("b-image") as HTMLInputElement)?.value ?? "").trim() ||
+        "/images/recipe-placeholder.jpg",
       heroImageAlt: (titleInput?.value ?? "Family dish").trim(),
       handwrittenTag: "Added in Kitchen Studio!",
       highlights: [

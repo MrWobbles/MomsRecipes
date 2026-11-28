@@ -76,9 +76,7 @@ export const RecipeItemSchema = z.object({
   heroImageUrl: z
     .string()
     .trim()
-    .default(
-      "https://images.pexels.com/photos/45202/brownie-dessert-cake-sweet-45202.jpeg?auto=compress&cs=tinysrgb&w=900&h=640&fit=crop",
-    ),
+    .default("/images/recipe-placeholder.jpg"),
   heroImageAlt: z.string().trim().default("Homemade family dish"),
   handwrittenTag: z.string().trim().default("From Mom's recipe box!"),
   highlights: z.array(z.string()).default([]),
@@ -396,7 +394,7 @@ function normalizeSingleRecipeCandidate(
         ? obj.heroImageUrl.trim()
         : typeof obj.image === "string" && obj.image.trim()
           ? obj.image.trim()
-          : "https://images.pexels.com/photos/45202/brownie-dessert-cake-sweet-45202.jpeg?auto=compress&cs=tinysrgb&w=900&h=640&fit=crop",
+          : "/images/recipe-placeholder.jpg",
     heroImageAlt:
       typeof obj.heroImageAlt === "string" && obj.heroImageAlt.trim()
         ? obj.heroImageAlt.trim()

@@ -386,8 +386,7 @@ export function extractRecipeFromHtml(html: string, sourceUrl: string): RecipeIt
 
   let title = "Imported Family Recipe";
   let subtitle = `Imported from ${hostLabel} and converted into Mom's step-by-step horizontal flow table.`;
-  let heroImageUrl =
-    "https://images.pexels.com/photos/45202/brownie-dessert-cake-sweet-45202.jpeg?auto=compress&cs=tinysrgb&w=900&h=640&fit=crop";
+  let heroImageUrl = "/images/recipe-placeholder.jpg";
   let prepMinutes = 15;
   let cookMinutes = 30;
   let servings = "6 servings";
@@ -499,7 +498,7 @@ export function extractRecipeFromHtml(html: string, sourceUrl: string): RecipeIt
     html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ??
     html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
   if (
-    heroImageUrl.includes("pexels.com/photos/45202") &&
+    heroImageUrl === "/images/recipe-placeholder.jpg" &&
     ogImgMatch?.[1]?.startsWith("http")
   ) {
     heroImageUrl = ogImgMatch[1];
