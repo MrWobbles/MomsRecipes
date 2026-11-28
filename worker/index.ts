@@ -7,6 +7,7 @@ import {
 import type { Env } from "../functions/_lib/types.js";
 import { handleImportRecipeFromUrl } from "../functions/api/importUrl.js";
 import { handleRecipeNutrition } from "../functions/api/nutrition.js";
+import { handleWalmartSearch } from "../functions/api/walmart.js";
 import {
   handleBulkImportRecipes,
   handleDeleteRecipe,
@@ -52,6 +53,14 @@ async function resolveRouteSeo(url: URL, env: Env): Promise<RouteSeoMeta> {
       description:
         "Browse and search Mom's heirloom recipes in our step-by-step horizontal ingredient flow tables.",
       canonicalPath: "/recipes.html",
+    };
+  }
+  if (path.includes("cart")) {
+    return {
+      title: `Walmart Grocery Cart Builder — ${SITE_CONFIG.siteName}`,
+      description:
+        "Pick the recipes you want to cook, review combined ingredients and Walmart prices, swap substitutions, and build your Walmart cart.",
+      canonicalPath: "/cart.html",
     };
   }
   if (path.includes("submit")) {
@@ -182,6 +191,9 @@ export default {
     }
     if (pathname === "/api/nutrition") {
       return applySecurityHeaders(await handleRecipeNutrition(request, env), false);
+    }
+    if (pathname === "/api/walmart/search") {
+      return applySecurityHeaders(await handleWalmartSearch(request, env), true);
     }
 
     const assetResponse = await env.ASSETS.fetch(request);

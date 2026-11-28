@@ -8,6 +8,7 @@ import {
   type ContactInquiryPayload,
   type NewsletterSubscribePayload,
 } from "../schemas/recipeSchema.js";
+import type { WalmartSearchResponse } from "../types/cart.js";
 import type { RecipeNutritionReport } from "../types/nutrition.js";
 import type { RecipeItem } from "../types/recipe.js";
 
@@ -290,6 +291,34 @@ export async function importRecipeFromWebsiteUrl(
         "URL import requires the Cloudflare Worker runtime (run via wrangler dev or on momsrecipebox.org).",
     };
   }
+}
+
+export async function searchWalmartProducts(
+  queries: readonly string[],
+): Promise<WalmartSearchResponse> {
+  try {
+    const res = await fetch("/api/walmart/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ queries }),
+    });
+    if (res.ok) {
+      return (await res.json()) as WalmartSearchResponse;
+    }
+  } catch {
+    // Fallback when running outside Cloudflare Worker runtime
+  }
+  return {
+    ok: true,
+    configured: false,
+    mode: "fallback",
+    message: "Showing direct Walmart search links for each ingredient.",
+    results: queries.map((q) => ({
+      query: q,
+      searchUrl: `https://www.walmart.com/search?q=${encodeURIComponent(q)}`,
+      options: [],
+    })),
+  };
 }
 
 export async function fetchRecipeNutrition(recipe: RecipeItem): Promise<{

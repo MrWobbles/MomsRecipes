@@ -67,4 +67,8 @@ export interface Env {
   readonly INQUIRY_FROM_EMAIL?: string;
   readonly INQUIRY_TO_EMAIL?: string;
   readonly USDA_FDC_API_KEY?: string;
+  readonly WALMART_CONSUMER_ID?: string;
+  readonly WALMART_PRIVATE_KEY?: string;
+  readonly WALMART_KEY_VERSION?: string;
+  readonly WALMART_PUBLISHER_ID?: string;
 }

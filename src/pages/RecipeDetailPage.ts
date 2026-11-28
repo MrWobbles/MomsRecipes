@@ -10,6 +10,7 @@ import {
 import { checkAdminSession } from "../services/apiClient.js";
 import type { RecipeItem, SiteConfig } from "../types/recipe.js";
 import { getQueryParam } from "../utils/routing.js";
+import { isInMealPlan, setMealPlanScale, toggleMealPlanRecipe } from "../utils/mealPlanStore.js";
 import { esc, safeUrl } from "../utils/sanitize.js";
 import { showToast, syncPageMeta } from "../utils/seoMeta.js";
 
@@ -153,7 +154,13 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
                 ${esc(recipe.totalTimeLabel)} (${esc(recipe.servings)})
               </li>
             </ul>
-            <button class="mr-btn mr-btn--primary mr-btn--block" type="button" id="detail-print-btn">
+            <button class="mr-btn mr-btn--primary mr-btn--block" type="button" id="detail-cart-btn" aria-pressed="false">
+              🛒 Add to Walmart Cart
+            </button>
+            <a class="mr-btn mr-btn--soft mr-btn--block" id="detail-cart-link" href="/cart.html" hidden>
+              Review Walmart Cart →
+            </a>
+            <button class="mr-btn mr-btn--soft mr-btn--block" type="button" id="detail-print-btn">
               Print Flow-Table Card
             </button>
             <a
@@ -201,11 +208,37 @@ export function mountRecipeDetailPage(config: SiteConfig): void {
     recipe.subtitle,
   );
 
+  let activeBatchScale = 1;
   const nutritionCtrl = mountNutritionPanel(recipe, "recipe-nutrition-root");
   mountRecipeFlowCard(recipe.flowTable, "detail-flow-card", (scale) => {
+    activeBatchScale = scale;
     nutritionCtrl.setBatchScale(scale);
+    if (isInMealPlan(recipe.slug)) {
+      setMealPlanScale(recipe.slug, scale);
+    }
   });
   bindAccordions();
+
+  // Wire "🛒 Add to Walmart Cart" button
+  const cartBtn = document.getElementById("detail-cart-btn") as HTMLButtonElement | null;
+  const cartLink = document.getElementById("detail-cart-link") as HTMLAnchorElement | null;
+  if (cartBtn) {
+    const paintCartBtn = (inCart: boolean): void => {
+      cartBtn.setAttribute("aria-pressed", String(inCart));
+      cartBtn.textContent = inCart ? "✓ Added to Walmart Cart" : "🛒 Add to Walmart Cart";
+      if (cartLink) cartLink.hidden = !inCart;
+    };
+    paintCartBtn(isInMealPlan(recipe.slug));
+    cartBtn.addEventListener("click", () => {
+      const nowIn = toggleMealPlanRecipe(recipe.slug, activeBatchScale);
+      paintCartBtn(nowIn);
+      showToast(
+        nowIn
+          ? `Added "${recipe.title}" to your Walmart Cart Builder.`
+          : `Removed "${recipe.title}" from your Walmart Cart Builder.`,
+      );
+    });
+  }
 
   const tablist = document.querySelector<HTMLElement>(
     '[role="tablist"][aria-label="Recipe sections"]',

@@ -149,6 +149,7 @@ export const SITE_CONFIG: SiteConfig = {
   navLinks: [
     { label: "Home", href: "/index.html", routeId: "home" },
     { label: "Recipes", href: "/recipes.html", routeId: "recipes" },
+    { label: "Walmart Cart", href: "/cart.html", routeId: "cart" },
     { label: "Flow-Table Guide", href: "/submit.html", routeId: "submit" },
   ],
   cooks: [],

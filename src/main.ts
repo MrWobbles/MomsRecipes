@@ -3,6 +3,7 @@ import { mountFooter } from "./components/Footer.js";
 import { mountHeader } from "./components/Header.js";
 import { SITE_CONFIG } from "./configs/siteConfig.js";
 import { mountAdminPage, renderAdminPageShell } from "./pages/AdminPage.js";
+import { mountCartPage, renderCartPage } from "./pages/CartPage.js";
 import { mountHomePage, renderHomePage } from "./pages/HomePage.js";
 import {
   mountSubmitGuidePage,
@@ -75,6 +76,10 @@ function renderRouteWithConfig(
       mainEl.innerHTML = renderRecipeDetailPage(config);
       mountRecipeDetailPage(config);
       break;
+    case "cart":
+      mainEl.innerHTML = renderCartPage(config);
+      mountCartPage(config);
+      break;
     case "submit":
       mainEl.innerHTML = renderSubmitGuidePage(config);
       mountSubmitGuidePage();
@@ -103,7 +108,7 @@ async function bootstrapApp(): Promise<void> {
   mountHeader(SITE_CONFIG, route);
   mountFooter(SITE_CONFIG);
 
-  if (route === "home" || route === "recipes" || route === "recipe") {
+  if (route === "home" || route === "recipes" || route === "recipe" || route === "cart") {
     const { recipes } = await fetchAllRecipes();
     const mergedConfig: SiteConfig = {
       ...SITE_CONFIG,

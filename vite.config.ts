@@ -11,6 +11,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         recipes: resolve(__dirname, "recipes.html"),
         recipe: resolve(__dirname, "recipe.html"),
+        cart: resolve(__dirname, "cart.html"),
         submit: resolve(__dirname, "submit.html"),
         admin: resolve(__dirname, "admin.html"),
         privacy: resolve(__dirname, "privacy.html"),

@@ -3,6 +3,7 @@ import {
   importRecipeFromWebsiteUrl,
 } from "../services/apiClient.js";
 import type { SiteConfig } from "../types/recipe.js";
+import { loadMealPlan } from "../utils/mealPlanStore.js";
 import type { RouteId } from "../utils/routing.js";
 import { esc, safeUrl } from "../utils/sanitize.js";
 import { showToast } from "../utils/seoMeta.js";
@@ -10,15 +11,22 @@ import { showToast } from "../utils/seoMeta.js";
 let headerDocumentListenersBound = false;
 
 export function renderHeader(config: SiteConfig, activeRoute: RouteId): string {
+  const cartCount = loadMealPlan().length;
   const navLinksHtml = config.navLinks
     .map((item) => {
       const isCurrent =
         item.routeId === activeRoute ||
         (activeRoute === "recipe" && item.routeId === "recipes");
       const ariaCurrent = isCurrent ? ' aria-current="page"' : "";
+      const badgeHtml =
+        item.routeId === "cart"
+          ? ` <span id="header-cart-badge" class="mr-pill mr-pill--sage" style="padding: 0.1rem 0.45rem; font-size: 0.72rem; margin-left: 0.25rem;"${
+              cartCount === 0 ? " hidden" : ""
+            }>${cartCount}</span>`
+          : "";
       return `<a class="mr-nav__link" href="${safeUrl(item.href)}"${ariaCurrent}>${esc(
         item.label,
-      )}</a>`;
+      )}${badgeHtml}</a>`;
     })
     .join("");
 
@@ -101,6 +109,13 @@ export function mountHeader(config: SiteConfig, activeRoute: RouteId): void {
 
   if (!headerDocumentListenersBound) {
     headerDocumentListenersBound = true;
+    window.addEventListener("mr:plan-change", () => {
+      const badge = document.getElementById("header-cart-badge");
+      if (!badge) return;
+      const count = loadMealPlan().length;
+      badge.textContent = String(count);
+      badge.hidden = count === 0;
+    });
     document.addEventListener("keydown", (e: KeyboardEvent) => {
       const currentNav = document.getElementById("site-nav");
       const currentBurger = document.getElementById("site-burger") as HTMLButtonElement | null;
