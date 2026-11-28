@@ -294,7 +294,19 @@ function renderStudioDashboardHtml(email: string): string {
 
             <div class="mr-field" style="margin-top: 1rem;">
               <label class="mr-field__label" for="b-subtitle">Short Summary / Subtitle</label>
-              <input class="mr-input" id="b-subtitle" name="subtitle" value="Bright lemon zest rubbed into sugar, folded with Greek yogurt and fresh blueberries in a single flow table." required />
+              <textarea class="mr-textarea" id="b-subtitle" name="subtitle" style="min-height: 4.5rem;" required>Bright lemon zest rubbed into sugar, folded with Greek yogurt and fresh blueberries in a single flow table.</textarea>
+            </div>
+
+            <div class="mr-admin-grid mr-admin-grid--2" style="margin-top: 1rem;">
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-highlights">Highlights &amp; Kitchen Notes (one bullet per line)</label>
+                <textarea class="mr-textarea" id="b-highlights" name="highlights" style="min-height: 6rem;">Formatted in Mom's horizontal ingredient-to-action flow table
+Includes both US volume and metric measurements</textarea>
+              </div>
+              <div class="mr-field">
+                <label class="mr-field__label" for="b-before">Before You Start Note</label>
+                <textarea class="mr-textarea" id="b-before" name="beforeYouStart" style="min-height: 6rem;">Read across the flow table columns from left to right before turning on the oven.</textarea>
+              </div>
             </div>
 
             <div class="mr-field" style="margin-top: 1rem;">
@@ -753,7 +765,7 @@ export async function mountAdminPage(): Promise<void> {
       // Drag and drop for ingredient rows
       ingListEl.querySelectorAll<HTMLElement>("[data-ing-idx]").forEach((rowEl) => {
         rowEl.addEventListener("dragstart", (e: DragEvent) => {
-          if (e.target instanceof HTMLInputElement) {
+          if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
             e.preventDefault();
             return;
           }
@@ -814,8 +826,8 @@ export async function mountAdminPage(): Promise<void> {
               <input class="mr-input" placeholder="e.g. melt, mix, fold in" value="${esc(act.verb)}" data-act-field="verb" />
             </label>
             <label style="font-size: var(--text-xs); font-weight: 700;">
-              Temp / Time Note
-              <input class="mr-input" placeholder="e.g. 350°F · 35 min" value="${esc(act.detail)}" data-act-field="detail" />
+              Temp / Time / Step Note
+              <textarea class="mr-textarea" rows="2" style="min-height: 3.1rem; padding: 0.5rem 0.85rem;" placeholder="e.g. 350°F&#10;30–40 min" data-act-field="detail">${esc(act.detail)}</textarea>
             </label>
             <div class="mr-builder-row__tools">
               <button class="mr-builder-row__icon-btn" type="button" title="Move step one column left" aria-label="Move Step ${idx + 1} one column left" data-shift-col-left="${idx}" ${
@@ -836,7 +848,7 @@ export async function mountAdminPage(): Promise<void> {
         )
         .join("");
 
-      actListEl.querySelectorAll<HTMLInputElement>("[data-act-field]").forEach((inp) => {
+      actListEl.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-act-field]").forEach((inp) => {
         inp.addEventListener("input", () => {
           const wrap = inp.closest<HTMLElement>("[data-act-idx]");
           const idx = Number(wrap?.dataset.actIdx ?? "0");
@@ -908,7 +920,7 @@ export async function mountAdminPage(): Promise<void> {
       // Drag and drop for action step rows
       actListEl.querySelectorAll<HTMLElement>("[data-act-idx]").forEach((rowEl) => {
         rowEl.addEventListener("dragstart", (e: DragEvent) => {
-          if (e.target instanceof HTMLInputElement) {
+          if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
             e.preventDefault();
             return;
           }
@@ -974,8 +986,12 @@ export async function mountAdminPage(): Promise<void> {
     if (cookMinEl) cookMinEl.value = String(r.cookMinutes);
     const imgEl = document.getElementById("b-image") as HTMLInputElement | null;
     if (imgEl) imgEl.value = r.heroImageUrl;
-    const subEl = document.getElementById("b-subtitle") as HTMLInputElement | null;
+    const subEl = document.getElementById("b-subtitle") as HTMLTextAreaElement | null;
     if (subEl) subEl.value = r.subtitle;
+    const highEl = document.getElementById("b-highlights") as HTMLTextAreaElement | null;
+    if (highEl) highEl.value = r.highlights.join("\n");
+    const beforeEl = document.getElementById("b-before") as HTMLTextAreaElement | null;
+    if (beforeEl) beforeEl.value = r.beforeYouStart;
     if (bannersEl) bannersEl.value = r.flowTable.prepBanners.join("\n");
 
     ingDrafts.length = 0;
@@ -1207,11 +1223,21 @@ export async function mountAdminPage(): Promise<void> {
     const prepMins = Number((document.getElementById("b-prep") as HTMLInputElement)?.value ?? "15");
     const cookMins = Number((document.getElementById("b-cook-min") as HTMLInputElement)?.value ?? "30");
 
+    const highlightsRaw =
+      (document.getElementById("b-highlights") as HTMLTextAreaElement)?.value ?? "";
+    const highlightsList = highlightsRaw
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const beforeYouStartVal = (
+      (document.getElementById("b-before") as HTMLTextAreaElement)?.value ?? ""
+    ).trim();
+
     const newRecipe: RecipeItem = {
       slug: (slugInput?.value ?? "custom-recipe").trim(),
       title: (titleInput?.value ?? "Mom's Custom Recipe").trim(),
       subtitle: (
-        (document.getElementById("b-subtitle") as HTMLInputElement)?.value ?? ""
+        (document.getElementById("b-subtitle") as HTMLTextAreaElement)?.value ?? ""
       ).trim(),
       category: catVal,
       categoryLabel: catLabels[catVal],
@@ -1238,11 +1264,13 @@ export async function mountAdminPage(): Promise<void> {
         "/images/recipe-placeholder.jpg",
       heroImageAlt: (titleInput?.value ?? "Family dish").trim(),
       handwrittenTag: "Added in Kitchen Studio!",
-      highlights: [
-        "Formatted in Mom's horizontal ingredient-to-action flow table",
-        "Includes both US volume and metric measurements",
-      ],
-      beforeYouStart: "Read across the flow table columns from left to right before turning on the oven.",
+      highlights:
+        highlightsList.length > 0
+          ? highlightsList
+          : ["Formatted in Mom's horizontal ingredient-to-action flow table"],
+      beforeYouStart:
+        beforeYouStartVal ||
+        "Read across the flow table columns from left to right before turning on the oven.",
       flowTable: buildCurrentMatrix(),
       stepNotes: [],
       reviews: [],
