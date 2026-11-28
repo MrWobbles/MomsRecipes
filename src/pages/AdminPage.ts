@@ -678,24 +678,28 @@ export async function mountAdminPage(): Promise<void> {
         .map(
           (row, idx) => `
           <div class="mr-builder-row mr-builder-row--ing" draggable="true" data-ing-idx="${idx}">
-            <div class="mr-builder-row__head">
-              <span class="mr-builder-row__handle" title="Drag to reorder row" aria-hidden="true">⋮⋮</span>
-              <span class="mr-builder-row__badge">Row ${idx + 1}</span>
+            <div class="mr-builder-row__bar">
+              <div class="mr-builder-row__head">
+                <span class="mr-builder-row__handle" title="Drag to reorder row" aria-hidden="true">⋮⋮</span>
+                <span class="mr-builder-row__badge">Row ${idx + 1}</span>
+              </div>
+              <div class="mr-builder-row__tools">
+                <button class="mr-builder-row__icon-btn" type="button" title="Move row up" aria-label="Move Row ${idx + 1} up" data-move-ing-up="${idx}" ${
+                  idx === 0 ? "disabled" : ""
+                }>↑ Up</button>
+                <button class="mr-builder-row__icon-btn" type="button" title="Move row down" aria-label="Move Row ${idx + 1} down" data-move-ing-down="${idx}" ${
+                  idx === ingDrafts.length - 1 ? "disabled" : ""
+                }>↓ Down</button>
+                <button class="mr-builder-row__icon-btn" type="button" title="Insert ingredient row below" aria-label="Insert row below Row ${idx + 1}" data-insert-ing="${idx}">+ Row Below</button>
+                <button class="mr-builder-row__icon-btn mr-builder-row__icon-btn--danger" type="button" title="Remove row" aria-label="Remove Row ${idx + 1}" data-remove-ing="${idx}" ${
+                  ingDrafts.length <= 1 ? "disabled" : ""
+                }>✕ Remove</button>
+              </div>
             </div>
-            <input class="mr-input" aria-label="Row ${idx + 1} US Amount" placeholder="US (e.g. 1 cup)" value="${esc(row.amountText)}" data-ing-field="amountText" />
-            <input class="mr-input" aria-label="Row ${idx + 1} Metric" placeholder="Metric (e.g. 200 g)" value="${esc(row.metricText)}" data-ing-field="metricText" />
-            <input class="mr-input" aria-label="Row ${idx + 1} Ingredient" placeholder="Ingredient name" value="${esc(row.item)}" data-ing-field="item" />
-            <div class="mr-builder-row__tools">
-              <button class="mr-builder-row__icon-btn" type="button" title="Move row up" aria-label="Move Row ${idx + 1} up" data-move-ing-up="${idx}" ${
-                idx === 0 ? "disabled" : ""
-              }>↑</button>
-              <button class="mr-builder-row__icon-btn" type="button" title="Move row down" aria-label="Move Row ${idx + 1} down" data-move-ing-down="${idx}" ${
-                idx === ingDrafts.length - 1 ? "disabled" : ""
-              }>↓</button>
-              <button class="mr-builder-row__icon-btn" type="button" title="Insert ingredient row below" aria-label="Insert row below Row ${idx + 1}" data-insert-ing="${idx}">+</button>
-              <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-ing="${idx}" ${
-                ingDrafts.length <= 1 ? "disabled" : ""
-              }>✕</button>
+            <div class="mr-builder-row__fields mr-builder-row__fields--ing">
+              <input class="mr-input" aria-label="Row ${idx + 1} US Amount" placeholder="US (e.g. 1 cup)" value="${esc(row.amountText)}" data-ing-field="amountText" />
+              <input class="mr-input" aria-label="Row ${idx + 1} Metric" placeholder="Metric (e.g. 200 g)" value="${esc(row.metricText)}" data-ing-field="metricText" />
+              <input class="mr-input" aria-label="Row ${idx + 1} Ingredient" placeholder="Ingredient name" value="${esc(row.item)}" data-ing-field="item" />
             </div>
           </div>`,
         )
@@ -805,44 +809,48 @@ export async function mountAdminPage(): Promise<void> {
         .map(
           (act, idx) => `
           <div class="mr-builder-row mr-builder-row--act" draggable="true" data-act-idx="${idx}">
-            <div class="mr-builder-row__head">
-              <span class="mr-builder-row__handle" title="Drag to reorder action step" aria-hidden="true">⋮⋮</span>
-              <span class="mr-builder-row__badge">Step ${idx + 1}</span>
+            <div class="mr-builder-row__bar">
+              <div class="mr-builder-row__head">
+                <span class="mr-builder-row__handle" title="Drag to reorder action step" aria-hidden="true">⋮⋮</span>
+                <span class="mr-builder-row__badge">Step ${idx + 1} (Col ${act.columnIndex} · Rows ${act.startRow}–${act.endRow})</span>
+              </div>
+              <div class="mr-builder-row__tools">
+                <button class="mr-builder-row__icon-btn" type="button" title="Move step one column left" aria-label="Move Step ${idx + 1} one column left" data-shift-col-left="${idx}" ${
+                  act.columnIndex <= 1 ? "disabled" : ""
+                }>← Col Left</button>
+                <button class="mr-builder-row__icon-btn" type="button" title="Move step one column right" aria-label="Move Step ${idx + 1} one column right" data-shift-col-right="${idx}">Col Right →</button>
+                <button class="mr-builder-row__icon-btn" type="button" title="Move step up in list" aria-label="Move Step ${idx + 1} up" data-move-act-up="${idx}" ${
+                  idx === 0 ? "disabled" : ""
+                }>↑ Up</button>
+                <button class="mr-builder-row__icon-btn" type="button" title="Move step down in list" aria-label="Move Step ${idx + 1} down" data-move-act-down="${idx}" ${
+                  idx === actDrafts.length - 1 ? "disabled" : ""
+                }>↓ Down</button>
+                <button class="mr-builder-row__icon-btn mr-builder-row__icon-btn--danger" type="button" title="Remove step" aria-label="Remove Step ${idx + 1}" data-remove-act="${idx}" ${
+                  actDrafts.length <= 1 ? "disabled" : ""
+                }>✕ Remove</button>
+              </div>
             </div>
-            <label style="font-size: var(--text-xs); font-weight: 700;">
-              Col #
-              <input class="mr-input" type="number" min="1" max="12" value="${act.columnIndex}" data-act-field="columnIndex" />
-            </label>
-            <label style="font-size: var(--text-xs); font-weight: 700;">
-              From Row
-              <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.startRow}" data-act-field="startRow" />
-            </label>
-            <label style="font-size: var(--text-xs); font-weight: 700;">
-              To Row
-              <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.endRow}" data-act-field="endRow" />
-            </label>
-            <label style="font-size: var(--text-xs); font-weight: 700;">
-              Action Verb
-              <input class="mr-input" placeholder="e.g. melt, mix, fold in" value="${esc(act.verb)}" data-act-field="verb" />
-            </label>
-            <label style="font-size: var(--text-xs); font-weight: 700;">
-              Temp / Time / Step Note
-              <textarea class="mr-textarea" rows="2" style="min-height: 3.1rem; padding: 0.5rem 0.85rem;" placeholder="e.g. 350°F&#10;30–40 min" data-act-field="detail">${esc(act.detail)}</textarea>
-            </label>
-            <div class="mr-builder-row__tools">
-              <button class="mr-builder-row__icon-btn" type="button" title="Move step one column left" aria-label="Move Step ${idx + 1} one column left" data-shift-col-left="${idx}" ${
-                act.columnIndex <= 1 ? "disabled" : ""
-              }>← Col</button>
-              <button class="mr-builder-row__icon-btn" type="button" title="Move step one column right" aria-label="Move Step ${idx + 1} one column right" data-shift-col-right="${idx}">Col →</button>
-              <button class="mr-builder-row__icon-btn" type="button" title="Move step up in list" aria-label="Move Step ${idx + 1} up" data-move-act-up="${idx}" ${
-                idx === 0 ? "disabled" : ""
-              }>↑</button>
-              <button class="mr-builder-row__icon-btn" type="button" title="Move step down in list" aria-label="Move Step ${idx + 1} down" data-move-act-down="${idx}" ${
-                idx === actDrafts.length - 1 ? "disabled" : ""
-              }>↓</button>
-              <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" data-remove-act="${idx}" ${
-                actDrafts.length <= 1 ? "disabled" : ""
-              }>✕</button>
+            <div class="mr-builder-row__fields mr-builder-row__fields--act">
+              <label style="font-size: var(--text-xs); font-weight: 700;">
+                Col #
+                <input class="mr-input" type="number" min="1" max="12" value="${act.columnIndex}" data-act-field="columnIndex" />
+              </label>
+              <label style="font-size: var(--text-xs); font-weight: 700;">
+                From Row
+                <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.startRow}" data-act-field="startRow" />
+              </label>
+              <label style="font-size: var(--text-xs); font-weight: 700;">
+                To Row
+                <input class="mr-input" type="number" min="1" max="${ingDrafts.length}" value="${act.endRow}" data-act-field="endRow" />
+              </label>
+              <label style="font-size: var(--text-xs); font-weight: 700;">
+                Action Verb
+                <input class="mr-input" placeholder="e.g. melt, mix, fold in" value="${esc(act.verb)}" data-act-field="verb" />
+              </label>
+              <label style="font-size: var(--text-xs); font-weight: 700;">
+                Temp / Time / Step Note
+                <textarea class="mr-textarea" rows="2" style="min-height: 3.1rem; padding: 0.5rem 0.85rem;" placeholder="e.g. 350°F&#10;30–40 min" data-act-field="detail">${esc(act.detail)}</textarea>
+              </label>
             </div>
           </div>`,
         )
