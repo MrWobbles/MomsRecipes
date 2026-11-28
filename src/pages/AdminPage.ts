@@ -592,6 +592,74 @@ export async function mountAdminPage(): Promise<void> {
   let draggedIngIdx: number | null = null;
   let draggedActIdx: number | null = null;
 
+  /**
+   * Binds touch-friendly Pointer Events (`pointerdown`, `pointermove`, `pointerup`)
+   * on the `.mr-builder-row__handle` (`⋮⋮`) so dragging rows works smoothly on iPad
+   * touchscreens (Chrome & Safari) as well as desktop mice.
+   */
+  const bindTouchPointerReorder = (
+    containerEl: HTMLElement,
+    rowAttr: "data-ing-idx" | "data-act-idx",
+    onReorder: (fromIdx: number, toIdx: number) => void,
+  ): void => {
+    const handles = containerEl.querySelectorAll<HTMLElement>(".mr-builder-row__handle");
+    handles.forEach((handle) => {
+      handle.addEventListener("pointerdown", (downEv: PointerEvent) => {
+        if (downEv.pointerType === "mouse" && downEv.button !== 0) return;
+        const sourceRow = handle.closest<HTMLElement>(`[${rowAttr}]`);
+        if (!sourceRow) return;
+
+        downEv.preventDefault();
+        const fromIdx = Number(sourceRow.getAttribute(rowAttr) ?? "0");
+        let targetIdx = fromIdx;
+
+        sourceRow.classList.add("mr-builder-row--dragging");
+        try {
+          handle.setPointerCapture(downEv.pointerId);
+        } catch {
+          // Ignore if pointer capture is unsupported
+        }
+
+        const clearDragOverClasses = (): void => {
+          containerEl
+            .querySelectorAll<HTMLElement>(".mr-builder-row--dragover")
+            .forEach((el) => el.classList.remove("mr-builder-row--dragover"));
+        };
+
+        const onPointerMove = (moveEv: PointerEvent): void => {
+          moveEv.preventDefault();
+          const hitEl = document.elementFromPoint(moveEv.clientX, moveEv.clientY);
+          const overRow = hitEl?.closest<HTMLElement>(`[${rowAttr}]`);
+          clearDragOverClasses();
+          if (overRow && containerEl.contains(overRow)) {
+            overRow.classList.add("mr-builder-row--dragover");
+            targetIdx = Number(overRow.getAttribute(rowAttr) ?? String(fromIdx));
+          }
+        };
+
+        const onPointerEnd = (endEv: PointerEvent): void => {
+          handle.removeEventListener("pointermove", onPointerMove);
+          handle.removeEventListener("pointerup", onPointerEnd);
+          handle.removeEventListener("pointercancel", onPointerEnd);
+          try {
+            handle.releasePointerCapture(endEv.pointerId);
+          } catch {
+            // Ignore
+          }
+          sourceRow.classList.remove("mr-builder-row--dragging");
+          clearDragOverClasses();
+          if (targetIdx !== fromIdx) {
+            onReorder(fromIdx, targetIdx);
+          }
+        };
+
+        handle.addEventListener("pointermove", onPointerMove);
+        handle.addEventListener("pointerup", onPointerEnd);
+        handle.addEventListener("pointercancel", onPointerEnd);
+      });
+    });
+  };
+
   const renderBuilderLists = (): void => {
     if (ingListEl) {
       ingListEl.innerHTML = ingDrafts
@@ -713,6 +781,10 @@ export async function mountAdminPage(): Promise<void> {
           }
           draggedIngIdx = null;
         });
+      });
+
+      bindTouchPointerReorder(ingListEl, "data-ing-idx", (fromIdx, toIdx) => {
+        moveIngredientRow(fromIdx, toIdx);
       });
     }
 
@@ -866,6 +938,12 @@ export async function mountAdminPage(): Promise<void> {
           }
           draggedActIdx = null;
         });
+      });
+
+      bindTouchPointerReorder(actListEl, "data-act-idx", (fromIdx, toIdx) => {
+        moveArrayItem(actDrafts, fromIdx, toIdx);
+        renderBuilderLists();
+        updateLivePreview();
       });
     }
   };

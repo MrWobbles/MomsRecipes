@@ -111,19 +111,29 @@
   &__handle {
     cursor: grab;
     user-select: none;
-    font-size: 1.1rem;
+    -webkit-user-select: none;
+    touch-action: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.35rem;
+    min-height: 2.35rem;
+    font-size: 1.2rem;
     line-height: 1;
-    padding: 0.25rem 0.35rem;
-    color: var(--color-text-muted);
-    border-radius: 6px;
+    padding: 0.3rem 0.45rem;
+    color: var(--color-text-secondary);
+    background-color: var(--color-surface-default);
+    border: 1.5px solid var(--color-border-control);
+    border-radius: 8px;
 
     &:hover {
       color: var(--color-text-primary);
-      background-color: var(--color-surface-default);
+      background-color: var(--color-surface-peach);
     }
 
     &:active {
       cursor: grabbing;
+      background-color: var(--color-surface-peach);
     }
   }
 
