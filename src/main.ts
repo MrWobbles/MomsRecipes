@@ -19,12 +19,48 @@ import { fetchAllRecipes } from "./services/apiClient.js";
 import type { SiteConfig } from "./types/recipe.js";
 import { detectRoute } from "./utils/routing.js";
 
+const PLACEHOLDER_IMAGE_PATH = "/images/recipe-placeholder.jpg";
+let globalImageFallbackBound = false;
+
+function bindBrokenImageFallback(root: ParentNode = document): void {
+  if (!globalImageFallbackBound) {
+    globalImageFallbackBound = true;
+    // Capture-phase error listener catches any <img> load failure anywhere in the DOM
+    document.addEventListener(
+      "error",
+      (e: Event) => {
+        const target = e.target;
+        if (
+          target instanceof HTMLImageElement &&
+          !target.src.endsWith(PLACEHOLDER_IMAGE_PATH)
+        ) {
+          target.src = PLACEHOLDER_IMAGE_PATH;
+        }
+      },
+      true,
+    );
+  }
+
+  // Also check any already-rendered images that failed before listener attachment
+  root.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
+    if (
+      img.complete &&
+      img.naturalWidth === 0 &&
+      !img.src.endsWith(PLACEHOLDER_IMAGE_PATH)
+    ) {
+      img.src = PLACEHOLDER_IMAGE_PATH;
+    }
+  });
+}
+
 function renderRouteWithConfig(
   route: ReturnType<typeof detectRoute>,
   config: SiteConfig,
 ): void {
   const mainEl = document.getElementById("page-content");
   if (!mainEl) return;
+
+  bindBrokenImageFallback();
 
   switch (route) {
     case "home":
@@ -58,6 +94,8 @@ function renderRouteWithConfig(
       mainEl.innerHTML = renderNotFoundPage();
       break;
   }
+
+  bindBrokenImageFallback(mainEl);
 }
 
 async function bootstrapApp(): Promise<void> {
