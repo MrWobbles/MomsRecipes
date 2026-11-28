@@ -4,6 +4,7 @@ import {
   checkAdminSession,
   deleteCustomRecipe,
   fetchAllRecipes,
+  importRecipeFromWebsiteUrl,
   loginAdmin,
   logoutAdmin,
   saveSingleRecipe,
@@ -200,6 +201,23 @@ function renderStudioDashboardHtml(email: string): string {
 
         <!-- TAB 1: SINGLE VISUAL BUILDER -->
         <div class="mr-admin-panel" id="sp-single" role="tabpanel" aria-labelledby="st-single">
+          <div style="padding: 1.15rem 1.35rem; margin-bottom: 1.5rem; border-radius: var(--radius-card); background-color: var(--color-surface-peach); display: grid; gap: 0.75rem;">
+            <div>
+              <p class="mr-note" style="font-size: 1.2rem;">Import from Any Recipe Website</p>
+              <h2 style="font-size: var(--text-lg); margin-top: 0.15rem;">Paste a Recipe URL to Auto-Convert into a Flow Table</h2>
+              <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">
+                Works with Allrecipes, Serious Eats, NYT Cooking, Sally's Baking Addiction, King Arthur, and any site using Schema.org Recipe metadata.
+              </p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center;">
+              <label class="mr-sr-only" for="url-import-input">Recipe Website URL</label>
+              <input class="mr-input" id="url-import-input" type="url" placeholder="https://www.kingarthurbaking.com/recipes/..." style="flex: 1 1 20rem; background-color: var(--color-surface-default);" />
+              <button class="mr-btn mr-btn--ink mr-btn--sm" type="button" id="url-fetch-builder-btn">Fetch into Visual Builder</button>
+              <button class="mr-btn mr-btn--primary mr-btn--sm" type="button" id="url-direct-save-btn">One-Click Import &amp; Save</button>
+            </div>
+            <p class="mr-form-note" id="url-import-status" role="status" aria-live="polite"></p>
+          </div>
+
           <form id="single-recipe-form" novalidate>
             <h2 style="margin-bottom: 1rem;">Recipe Details</h2>
             <div class="mr-admin-grid mr-admin-grid--3">
@@ -593,6 +611,100 @@ export async function mountAdminPage(): Promise<void> {
 
   renderBuilderLists();
   updateLivePreview();
+
+  // Website URL Importer controls
+  const urlInput = document.getElementById("url-import-input") as HTMLInputElement | null;
+  const urlStatus = document.getElementById("url-import-status");
+  const urlFetchBtn = document.getElementById("url-fetch-builder-btn") as HTMLButtonElement | null;
+  const urlSaveBtn = document.getElementById("url-direct-save-btn") as HTMLButtonElement | null;
+
+  const populateBuilderFromRecipe = (r: RecipeItem): void => {
+    if (titleInput) titleInput.value = r.title;
+    if (slugInput) slugInput.value = r.slug;
+    const cookEl = document.getElementById("b-cook") as HTMLInputElement | null;
+    if (cookEl) cookEl.value = r.cookName;
+    const catEl = document.getElementById("b-cat") as HTMLSelectElement | null;
+    if (catEl) catEl.value = r.category;
+    const diffEl = document.getElementById("b-diff") as HTMLSelectElement | null;
+    if (diffEl) diffEl.value = r.difficulty;
+    const servEl = document.getElementById("b-servings") as HTMLInputElement | null;
+    if (servEl) servEl.value = r.servings;
+    const prepEl = document.getElementById("b-prep") as HTMLInputElement | null;
+    if (prepEl) prepEl.value = String(r.prepMinutes);
+    const cookMinEl = document.getElementById("b-cook-min") as HTMLInputElement | null;
+    if (cookMinEl) cookMinEl.value = String(r.cookMinutes);
+    const imgEl = document.getElementById("b-image") as HTMLInputElement | null;
+    if (imgEl) imgEl.value = r.heroImageUrl;
+    const subEl = document.getElementById("b-subtitle") as HTMLInputElement | null;
+    if (subEl) subEl.value = r.subtitle;
+    if (bannersEl) bannersEl.value = r.flowTable.prepBanners.join("\n");
+
+    ingDrafts.length = 0;
+    for (const ing of r.flowTable.ingredients) {
+      ingDrafts.push({
+        amountText: ing.amountText,
+        metricText: ing.metricText ?? "",
+        item: ing.item,
+      });
+    }
+
+    actDrafts.length = 0;
+    for (const act of r.flowTable.actions) {
+      actDrafts.push({
+        columnIndex: act.columnIndex + 1,
+        startRow: act.startRow + 1,
+        endRow: act.endRow + 1,
+        verb: act.verb,
+        detail: act.detail ?? "",
+      });
+    }
+
+    renderBuilderLists();
+    updateLivePreview();
+  };
+
+  const runUrlImport = async (autoSave: boolean): Promise<void> => {
+    const rawUrl = (urlInput?.value ?? "").trim();
+    if (!rawUrl) {
+      if (urlStatus) {
+        urlStatus.className = "mr-form-note mr-form-note--err";
+        urlStatus.textContent = "Please paste a recipe website URL first.";
+      }
+      urlInput?.focus();
+      return;
+    }
+    if (urlStatus) {
+      urlStatus.className = "mr-form-note";
+      urlStatus.textContent = "Fetching recipe page & converting to flow table…";
+    }
+    if (urlFetchBtn) urlFetchBtn.disabled = true;
+    if (urlSaveBtn) urlSaveBtn.disabled = true;
+
+    const res = await importRecipeFromWebsiteUrl(rawUrl, autoSave);
+    if (urlFetchBtn) urlFetchBtn.disabled = false;
+    if (urlSaveBtn) urlSaveBtn.disabled = false;
+
+    if (urlStatus) {
+      urlStatus.className = `mr-form-note ${res.ok ? "mr-form-note--ok" : "mr-form-note--err"}`;
+      urlStatus.textContent = res.message;
+    }
+
+    if (res.ok && res.recipe) {
+      populateBuilderFromRecipe(res.recipe);
+      showToast(res.message);
+      if (autoSave) {
+        await refreshManagedList();
+      }
+    }
+  };
+
+  urlFetchBtn?.addEventListener("click", () => {
+    void runUrlImport(false);
+  });
+
+  urlSaveBtn?.addEventListener("click", () => {
+    void runUrlImport(true);
+  });
 
   bannersEl?.addEventListener("input", updateLivePreview);
 

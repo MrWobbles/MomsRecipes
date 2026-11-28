@@ -252,6 +252,42 @@ export async function deleteCustomRecipe(slug: string): Promise<ApiResult> {
   return { ok: true, message: `Deleted "${slug}".` };
 }
 
+export async function importRecipeFromWebsiteUrl(
+  url: string,
+  autoSave: boolean,
+): Promise<{
+  readonly ok: boolean;
+  readonly message: string;
+  readonly recipe?: RecipeItem;
+}> {
+  try {
+    const res = await fetch("/api/recipes/import-url", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: url.trim(), autoSave }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      message?: string;
+      recipe?: RecipeItem;
+    };
+    return {
+      ok: Boolean(res.ok && data.ok),
+      message:
+        data.message ??
+        (res.ok ? "Imported recipe from URL!" : "Could not import from that URL."),
+      recipe: data.recipe,
+    };
+  } catch {
+    return {
+      ok: false,
+      message:
+        "URL import requires the Cloudflare Worker runtime (run via wrangler dev or on momsrecipebox.org).",
+    };
+  }
+}
+
 export async function submitContactInquiry(
   payload: ContactInquiryPayload,
 ): Promise<ApiResult> {

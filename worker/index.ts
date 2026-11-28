@@ -16,9 +16,10 @@ import {
   handleUpsertSingleRecipe,
   loadAllMergedRecipes,
 } from "../functions/api/recipes.js";
+import { handleImportRecipeFromUrl } from "../functions/api/importUrl.js";
 
 const STRICT_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://images.pexels.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 
 interface RouteSeoMeta {
   readonly title: string;
@@ -187,6 +188,12 @@ export default {
     if (pathname === "/api/recipes/bulk") {
       return applySecurityHeaders(
         await handleBulkImportRecipes(request, env),
+        true,
+      );
+    }
+    if (pathname === "/api/recipes/import-url") {
+      return applySecurityHeaders(
+        await handleImportRecipeFromUrl(request, env),
         true,
       );
     }
