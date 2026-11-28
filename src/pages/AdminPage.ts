@@ -1,4 +1,8 @@
-import { renderFlowTableGridHtml } from "../components/RecipeFlowTable.js";
+import {
+  renderInteractiveFlowCanvas,
+  type BuilderActionDraft,
+  type BuilderIngredientDraft,
+} from "../components/VisualFlowCanvas.js";
 import {
   bulkImportRecipes,
   checkAdminSession,
@@ -20,20 +24,6 @@ import type {
 import { getQueryParam } from "../utils/routing.js";
 import { esc } from "../utils/sanitize.js";
 import { showToast } from "../utils/seoMeta.js";
-
-interface BuilderIngredientDraft {
-  amountText: string;
-  metricText: string;
-  item: string;
-}
-
-interface BuilderActionDraft {
-  columnIndex: number;
-  startRow: number;
-  endRow: number;
-  verb: string;
-  detail: string;
-}
 
 const SAMPLE_BULK_JSON = JSON.stringify(
   [
@@ -238,18 +228,14 @@ function renderStudioDashboardHtml(email: string): string {
 
           <form id="single-recipe-form" novalidate>
             <h2 style="margin-bottom: 1rem;">Recipe Details</h2>
-            <div class="mr-admin-grid mr-admin-grid--3">
+            <div class="mr-admin-grid mr-admin-grid--2">
               <div class="mr-field">
                 <label class="mr-field__label" for="b-title">Recipe Title</label>
                 <input class="mr-input" id="b-title" name="title" value="Mom's Lemon Blueberry Loaf" required />
               </div>
               <div class="mr-field">
-                <label class="mr-field__label" for="b-slug">URL Slug (kebab-case)</label>
-                <input class="mr-input" id="b-slug" name="slug" value="lemon-blueberry-loaf" required />
-              </div>
-              <div class="mr-field">
-                <label class="mr-field__label" for="b-cook">Family Cook Name</label>
-                <input class="mr-input" id="b-cook" name="cookName" value="Mom (Evelyn)" required />
+                <label class="mr-field__label" for="b-servings">Yield / Pan Size</label>
+                <input class="mr-input" id="b-servings" name="servings" value="10 slices (9×5-in loaf)" />
               </div>
             </div>
 
@@ -264,31 +250,12 @@ function renderStudioDashboardHtml(email: string): string {
                 </select>
               </div>
               <div class="mr-field">
-                <label class="mr-field__label" for="b-diff">Difficulty</label>
-                <select class="mr-select" id="b-diff" name="difficulty">
-                  <option value="easy">Easy weeknight</option>
-                  <option value="weekend">Weekend project</option>
-                  <option value="heirloom">Holiday heirloom</option>
-                </select>
-              </div>
-              <div class="mr-field">
-                <label class="mr-field__label" for="b-servings">Yield / Pan Size</label>
-                <input class="mr-input" id="b-servings" name="servings" value="10 slices (9×5-in loaf)" />
-              </div>
-            </div>
-
-            <div class="mr-admin-grid mr-admin-grid--3" style="margin-top: 1rem;">
-              <div class="mr-field">
                 <label class="mr-field__label" for="b-prep">Prep Minutes</label>
                 <input class="mr-input" id="b-prep" name="prepMinutes" type="number" min="0" value="15" />
               </div>
               <div class="mr-field">
                 <label class="mr-field__label" for="b-cook-min">Cook Minutes</label>
                 <input class="mr-input" id="b-cook-min" name="cookMinutes" type="number" min="0" value="50" />
-              </div>
-              <div class="mr-field">
-                <label class="mr-field__label" for="b-image">Photo URL</label>
-                <input class="mr-input" id="b-image" name="heroImageUrl" value="/images/recipe-placeholder.jpg" />
               </div>
             </div>
 
@@ -297,58 +264,87 @@ function renderStudioDashboardHtml(email: string): string {
               <textarea class="mr-textarea" id="b-subtitle" name="subtitle" style="min-height: 4.5rem;" required>Bright lemon zest rubbed into sugar, folded with Greek yogurt and fresh blueberries in a single flow table.</textarea>
             </div>
 
-            <div class="mr-admin-grid mr-admin-grid--2" style="margin-top: 1rem;">
-              <div class="mr-field">
-                <label class="mr-field__label" for="b-highlights">Highlights &amp; Kitchen Notes (one bullet per line)</label>
-                <textarea class="mr-textarea" id="b-highlights" name="highlights" style="min-height: 6rem;">Formatted in Mom's horizontal ingredient-to-action flow table
+            <!-- INTERACTIVE FLOW-TABLE CARD EDITOR -->
+            <div class="mr-builder-section" style="margin-top: 1.5rem;">
+              <div id="builder-visual-canvas"></div>
+            </div>
+
+            <!-- ADVANCED EDITOR (COLLAPSIBLE) -->
+            <details class="mr-advanced-details" id="admin-advanced-editor">
+              <summary>Advanced Editor (Row/Column Numbers, Metadata &amp; Notes)</summary>
+              <div class="mr-advanced-details__body">
+                <div class="mr-admin-grid mr-admin-grid--2">
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-slug">URL Slug (kebab-case)</label>
+                    <input class="mr-input" id="b-slug" name="slug" value="lemon-blueberry-loaf" required />
+                  </div>
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-cook">Family Cook Name</label>
+                    <input class="mr-input" id="b-cook" name="cookName" value="Mom (Evelyn)" required />
+                  </div>
+                </div>
+
+                <div class="mr-admin-grid mr-admin-grid--2" style="margin-top: 1rem;">
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-diff">Difficulty</label>
+                    <select class="mr-select" id="b-diff" name="difficulty">
+                      <option value="easy">Easy weeknight</option>
+                      <option value="weekend">Weekend project</option>
+                      <option value="heirloom">Holiday heirloom</option>
+                    </select>
+                  </div>
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-image">Photo URL</label>
+                    <input class="mr-input" id="b-image" name="heroImageUrl" value="/images/recipe-placeholder.jpg" />
+                  </div>
+                </div>
+
+                <div class="mr-admin-grid mr-admin-grid--2" style="margin-top: 1rem;">
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-highlights">Highlights &amp; Kitchen Notes (one bullet per line)</label>
+                    <textarea class="mr-textarea" id="b-highlights" name="highlights" style="min-height: 6rem;">Formatted in Mom's horizontal ingredient-to-action flow table
 Includes both US volume and metric measurements</textarea>
-              </div>
-              <div class="mr-field">
-                <label class="mr-field__label" for="b-before">Before You Start Note</label>
-                <textarea class="mr-textarea" id="b-before" name="beforeYouStart" style="min-height: 6rem;">Read across the flow table columns from left to right before turning on the oven.</textarea>
-              </div>
-            </div>
+                  </div>
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-before">Before You Start Note</label>
+                    <textarea class="mr-textarea" id="b-before" name="beforeYouStart" style="min-height: 6rem;">Read across the flow table columns from left to right before turning on the oven.</textarea>
+                  </div>
+                </div>
 
-            <div class="mr-field" style="margin-top: 1rem;">
-              <label class="mr-field__label" for="b-banners">Top Preparation Banners (one per line — spans full table width)</label>
-              <textarea class="mr-textarea" id="b-banners" style="min-height: 4.5rem;">Butter and flour a 9x5-in loaf pan
+                <div class="mr-field" style="margin-top: 1rem;">
+                  <label class="mr-field__label" for="b-banners">Top Preparation Banners (one per line — spans full table width)</label>
+                  <textarea class="mr-textarea" id="b-banners" style="min-height: 4.5rem;">Butter and flour a 9x5-in loaf pan
 Preheat oven to 350°F (175°C)</textarea>
-            </div>
-
-            <!-- INGREDIENT ROWS -->
-            <div class="mr-builder-section">
-              <div class="mr-builder-section__head">
-                <div>
-                  <h3>Left-Side Ingredient Rows</h3>
-                  <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Each row gets a row number (Row 1, Row 2, …) that action columns on the right can span across.</p>
                 </div>
-                <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-ing-row-btn">+ Add Ingredient Row</button>
-              </div>
-              <div class="mr-builder-rows" id="builder-ing-list"></div>
-            </div>
 
-            <!-- ACTION STEP COLUMNS -->
-            <div class="mr-builder-section">
-              <div class="mr-builder-section__head">
-                <div>
-                  <h3>Right-Side Action Step Cells (Row-Spanning Columns)</h3>
-                  <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Choose which Column (1, 2, 3…) and which Ingredient Rows (From Row → To Row) each action spans, or use <strong>← Col / Col →</strong> and <strong>↑ / ↓</strong> to move steps around.</p>
+                <!-- INGREDIENT ROWS -->
+                <div class="mr-builder-section">
+                  <div class="mr-builder-section__head">
+                    <div>
+                      <h3>Left-Side Ingredient Rows</h3>
+                      <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Each row gets a row number (Row 1, Row 2, …) that action columns on the right can span across.</p>
+                    </div>
+                    <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-ing-row-btn">+ Add Ingredient Row</button>
+                  </div>
+                  <div class="mr-builder-rows" id="builder-ing-list"></div>
                 </div>
-                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
-                  <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="sort-act-cols-btn">Sort by Column &amp; Row</button>
-                  <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-act-row-btn">+ Add Action Cell</button>
-                </div>
-              </div>
-              <div class="mr-builder-rows" id="builder-act-list"></div>
-            </div>
 
-            <!-- LIVE FLOW TABLE PREVIEW -->
-            <div class="mr-builder-section">
-              <h3 style="margin-bottom: 0.75rem;">Live Green Flow-Table Preview</h3>
-              <div class="mr-flow-card">
-                <div class="mr-flow-wrap" id="builder-live-preview"></div>
+                <!-- ACTION STEP COLUMNS -->
+                <div class="mr-builder-section">
+                  <div class="mr-builder-section__head">
+                    <div>
+                      <h3>Right-Side Action Step Cells (Row-Spanning Columns)</h3>
+                      <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">Choose exact Column (1, 2, 3…) and Ingredient Rows (From Row → To Row) for each action step.</p>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                      <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="sort-act-cols-btn">Sort by Column &amp; Row</button>
+                      <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="add-act-row-btn">+ Add Action Cell</button>
+                    </div>
+                  </div>
+                  <div class="mr-builder-rows" id="builder-act-list"></div>
+                </div>
               </div>
-            </div>
+            </details>
 
             <div style="margin-top: 1.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem;">
               <button class="mr-btn mr-btn--primary" type="submit">Save Recipe to Live Site</button>
@@ -496,7 +492,7 @@ export async function mountAdminPage(): Promise<void> {
 
   const ingListEl = document.getElementById("builder-ing-list");
   const actListEl = document.getElementById("builder-act-list");
-  const previewEl = document.getElementById("builder-live-preview");
+  const visualCanvasEl = document.getElementById("builder-visual-canvas");
   const bannersEl = document.getElementById("b-banners") as HTMLTextAreaElement | null;
   const titleInput = document.getElementById("b-title") as HTMLInputElement | null;
   const slugInput = document.getElementById("b-slug") as HTMLInputElement | null;
@@ -551,8 +547,33 @@ export async function mountAdminPage(): Promise<void> {
   };
 
   const updateLivePreview = (): void => {
-    if (!previewEl) return;
-    previewEl.innerHTML = renderFlowTableGridHtml(buildCurrentMatrix(), 1);
+    if (!visualCanvasEl) return;
+    renderInteractiveFlowCanvas(visualCanvasEl, {
+      getBanners: () => {
+        const lines = (bannersEl?.value ?? "")
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        return lines.length > 0 ? lines : ["Prep workspace"];
+      },
+      setBanners: (nextBanners: string[]) => {
+        if (bannersEl) {
+          bannersEl.value = nextBanners.join("\n");
+        }
+      },
+      getIngredients: () => ingDrafts,
+      getActions: () => actDrafts,
+      onMoveIngredientRow: (fromIdx: number, toIdx: number) => {
+        moveIngredientRow(fromIdx, toIdx);
+      },
+      onSyncAll: () => {
+        renderBuilderLists();
+        updateLivePreview();
+      },
+      onNotify: (msg: string) => {
+        showToast(msg);
+      },
+    });
   };
 
   const moveArrayItem = <T>(arr: T[], fromIdx: number, toIdx: number): void => {
@@ -1057,17 +1078,6 @@ export async function mountAdminPage(): Promise<void> {
       showToast(res.message);
       if (autoSave) {
         await refreshManagedList();
-
-  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
-  const editSlugParam = getQueryParam("edit");
-  if (editSlugParam) {
-    const { recipes } = await fetchAllRecipes();
-    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
-    if (targetRecipe) {
-      populateBuilderFromRecipe(targetRecipe);
-      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
-    }
-  }
       }
     }
   };
@@ -1185,17 +1195,6 @@ export async function mountAdminPage(): Promise<void> {
         const res = await deleteCustomRecipe(slug);
         showToast(res.message);
         await refreshManagedList();
-
-  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
-  const editSlugParam = getQueryParam("edit");
-  if (editSlugParam) {
-    const { recipes } = await fetchAllRecipes();
-    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
-    if (targetRecipe) {
-      populateBuilderFromRecipe(targetRecipe);
-      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
-    }
-  }
       });
     });
   };
@@ -1292,17 +1291,6 @@ export async function mountAdminPage(): Promise<void> {
     if (res.ok) {
       showToast(res.message);
       await refreshManagedList();
-
-  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
-  const editSlugParam = getQueryParam("edit");
-  if (editSlugParam) {
-    const { recipes } = await fetchAllRecipes();
-    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
-    if (targetRecipe) {
-      populateBuilderFromRecipe(targetRecipe);
-      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
-    }
-  }
     }
   });
 
@@ -1348,17 +1336,6 @@ export async function mountAdminPage(): Promise<void> {
     if (res.ok) {
       showToast(res.message);
       await refreshManagedList();
-
-  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
-  const editSlugParam = getQueryParam("edit");
-  if (editSlugParam) {
-    const { recipes } = await fetchAllRecipes();
-    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
-    if (targetRecipe) {
-      populateBuilderFromRecipe(targetRecipe);
-      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
-    }
-  }
     }
   });
 }
