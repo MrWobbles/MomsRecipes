@@ -727,6 +727,17 @@ export async function mountAdminPage(): Promise<void> {
       showToast(res.message);
       if (autoSave) {
         await refreshManagedList();
+
+  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
+  const editSlugParam = getQueryParam("edit");
+  if (editSlugParam) {
+    const { recipes } = await fetchAllRecipes();
+    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
+    if (targetRecipe) {
+      populateBuilderFromRecipe(targetRecipe);
+      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
+    }
+  }
       }
     }
   };
@@ -790,13 +801,14 @@ export async function mountAdminPage(): Promise<void> {
             <div>
               <strong>${esc(r.title)}</strong>
               <span class="mr-pill ${isCustom ? "mr-pill--sage" : "mr-pill--peach"}" style="margin-left: 0.5rem;">
-                ${isCustom ? "Custom (KV)" : "Built-in Seed"}
+                ${isCustom ? "Saved in KV" : "Built-in"}
               </span>
               <p style="font-size: var(--text-xs); color: var(--color-text-secondary); margin-top: 0.25rem;">
                 Slug: <code>${esc(r.slug)}</code> · ${r.flowTable.ingredients.length} rows · ${r.flowTable.columnCount} columns
               </p>
             </div>
-            <div style="display: flex; gap: 0.5rem;">
+            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+              <button class="mr-btn mr-btn--primary mr-btn--sm" type="button" data-edit-slug="${esc(r.slug)}">Edit in Builder</button>
               <a class="mr-btn mr-btn--soft mr-btn--sm" href="/recipe.html?slug=${encodeURIComponent(r.slug)}">Open Page</a>
               ${
                 isCustom
@@ -809,6 +821,19 @@ export async function mountAdminPage(): Promise<void> {
       })
       .join("");
 
+    listEl.querySelectorAll<HTMLButtonElement>("[data-edit-slug]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slug = btn.dataset.editSlug;
+        const targetRecipe = recipes.find((r) => r.slug === slug);
+        if (!targetRecipe) return;
+        populateBuilderFromRecipe(targetRecipe);
+        const firstTab = document.getElementById("st-single") as HTMLButtonElement | null;
+        firstTab?.click();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        showToast(`Loaded "${targetRecipe.title}" into the Visual Builder for editing.`);
+      });
+    });
+
     listEl.querySelectorAll<HTMLButtonElement>("[data-del-slug]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const slug = btn.dataset.delSlug;
@@ -816,11 +841,33 @@ export async function mountAdminPage(): Promise<void> {
         const res = await deleteCustomRecipe(slug);
         showToast(res.message);
         await refreshManagedList();
+
+  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
+  const editSlugParam = getQueryParam("edit");
+  if (editSlugParam) {
+    const { recipes } = await fetchAllRecipes();
+    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
+    if (targetRecipe) {
+      populateBuilderFromRecipe(targetRecipe);
+      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
+    }
+  }
       });
     });
   };
 
   await refreshManagedList();
+
+  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
+  const editSlugParam = getQueryParam("edit");
+  if (editSlugParam) {
+    const { recipes } = await fetchAllRecipes();
+    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
+    if (targetRecipe) {
+      populateBuilderFromRecipe(targetRecipe);
+      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
+    }
+  }
 
   // Save Single Visual Recipe
   const singleForm = document.getElementById("single-recipe-form") as HTMLFormElement | null;
@@ -889,6 +936,17 @@ export async function mountAdminPage(): Promise<void> {
     if (res.ok) {
       showToast(res.message);
       await refreshManagedList();
+
+  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
+  const editSlugParam = getQueryParam("edit");
+  if (editSlugParam) {
+    const { recipes } = await fetchAllRecipes();
+    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
+    if (targetRecipe) {
+      populateBuilderFromRecipe(targetRecipe);
+      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
+    }
+  }
     }
   });
 
@@ -934,6 +992,17 @@ export async function mountAdminPage(): Promise<void> {
     if (res.ok) {
       showToast(res.message);
       await refreshManagedList();
+
+  // If arrived via ?edit=<slug> from a recipe detail page, load that recipe directly into the Visual Builder!
+  const editSlugParam = getQueryParam("edit");
+  if (editSlugParam) {
+    const { recipes } = await fetchAllRecipes();
+    const targetRecipe = recipes.find((r) => r.slug === editSlugParam);
+    if (targetRecipe) {
+      populateBuilderFromRecipe(targetRecipe);
+      showToast(`Editing "${targetRecipe.title}" — make your changes and click Save.`);
+    }
+  }
     }
   });
 }

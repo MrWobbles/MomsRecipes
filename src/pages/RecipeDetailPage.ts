@@ -3,6 +3,7 @@ import {
   mountRecipeFlowCard,
   renderRecipeFlowCard,
 } from "../components/RecipeFlowTable.js";
+import { checkAdminSession } from "../services/apiClient.js";
 import type { RecipeItem, SiteConfig } from "../types/recipe.js";
 import { getQueryParam } from "../utils/routing.js";
 import { esc, safeUrl } from "../utils/sanitize.js";
@@ -150,6 +151,14 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
             <button class="mr-btn mr-btn--primary mr-btn--block" type="button" id="detail-print-btn">
               Print Flow-Table Card
             </button>
+            <a
+              class="mr-btn mr-btn--ink mr-btn--block"
+              id="detail-edit-btn"
+              href="/admin.html?edit=${encodeURIComponent(recipe.slug)}"
+              hidden
+            >
+              ✎ Edit Recipe in Studio
+            </a>
             <button class="mr-btn mr-btn--outline mr-btn--block" type="button" id="detail-save-btn" aria-pressed="false" data-slug="${esc(recipe.slug)}">
               ♡ Save to My Recipe Box
             </button>
@@ -225,6 +234,15 @@ export function mountRecipeDetailPage(config: SiteConfig): void {
 
   document.getElementById("detail-print-btn")?.addEventListener("click", () => {
     window.print();
+  });
+
+  // Reveal "✎ Edit Recipe in Studio" button when logged in
+  void checkAdminSession().then((session) => {
+    if (!session.authenticated) return;
+    const editBtn = document.getElementById("detail-edit-btn");
+    if (editBtn) {
+      editBtn.hidden = false;
+    }
   });
 
   const saveBtn = document.getElementById("detail-save-btn") as HTMLButtonElement | null;
