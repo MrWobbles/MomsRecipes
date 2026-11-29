@@ -5,6 +5,7 @@ import {
   handleAdminSessionCheck,
 } from "../functions/_lib/auth.js";
 import type { Env } from "../functions/_lib/types.js";
+import { handleAiOptimizeRecipe } from "../functions/api/aiOptimize.js";
 import { handleImportRecipeFromUrl } from "../functions/api/importUrl.js";
 import { handleRecipeNutrition } from "../functions/api/nutrition.js";
 import { handleWalmartSearch } from "../functions/api/walmart.js";
@@ -186,6 +187,12 @@ export default {
     if (pathname === "/api/recipes/import-url") {
       return applySecurityHeaders(
         await handleImportRecipeFromUrl(request, env),
+        true,
+      );
+    }
+    if (pathname === "/api/recipes/ai-optimize") {
+      return applySecurityHeaders(
+        await handleAiOptimizeRecipe(request, env),
         true,
       );
     }

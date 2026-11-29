@@ -51,8 +51,13 @@ declare global {
   const HTMLRewriter: HTMLRewriterConstructor;
 }
 
+export interface WorkersAiBinding {
+  run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+}
+
 export interface Env {
   readonly ASSETS: FetcherBinding;
+  readonly AI?: WorkersAiBinding;
   readonly USERS_KV?: KVNamespaceBinding;
   readonly TENANTS_KV?: KVNamespaceBinding;
   readonly BACKUPS_R2?: R2BucketBinding;

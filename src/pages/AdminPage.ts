@@ -11,6 +11,7 @@ import {
   importRecipeFromWebsiteUrl,
   loginAdmin,
   logoutAdmin,
+  optimizeRecipeWithAi,
   saveSingleRecipe,
 } from "../services/apiClient.js";
 import type {
@@ -266,6 +267,15 @@ function renderStudioDashboardHtml(email: string): string {
 
             <!-- INTERACTIVE FLOW-TABLE CARD EDITOR -->
             <div class="mr-builder-section" style="margin-top: 1.5rem;">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.85rem; padding: 0.85rem 1rem; border-radius: var(--radius-md); background-color: #eef7ea; border: 1.5px solid var(--color-border-flow);">
+                <div style="font-size: var(--text-xs); color: var(--color-text-primary);">
+                  <strong style="font-family: var(--font-heading); color: var(--color-text-sage);">✨ AI Layout Assistant:</strong>
+                  Splits ingredients cleanly (1 grocery item per row for Walmart Cart) &amp; organizes instructions into logical left-to-right columns.
+                </div>
+                <button class="mr-btn mr-btn--ink mr-btn--sm" type="button" id="builder-ai-optimize-btn">
+                  ✨ AI Clean &amp; Organize Layout
+                </button>
+              </div>
               <div id="builder-visual-canvas"></div>
             </div>
 
@@ -1163,6 +1173,7 @@ export async function mountAdminPage(): Promise<void> {
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
               <button class="mr-btn mr-btn--primary mr-btn--sm" type="button" data-edit-slug="${esc(r.slug)}">Edit in Builder</button>
+              <button class="mr-btn mr-btn--ink mr-btn--sm" type="button" data-ai-opt-slug="${esc(r.slug)}">✨ AI Optimize</button>
               <a class="mr-btn mr-btn--soft mr-btn--sm" href="/recipe.html?slug=${encodeURIComponent(r.slug)}">Open Page</a>
               ${
                 isCustom
@@ -1185,6 +1196,23 @@ export async function mountAdminPage(): Promise<void> {
         firstTab?.click();
         window.scrollTo({ top: 0, behavior: "smooth" });
         showToast(`Loaded "${targetRecipe.title}" into the Visual Builder for editing.`);
+      });
+    });
+
+    listEl.querySelectorAll<HTMLButtonElement>("[data-ai-opt-slug]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const slug = btn.dataset.aiOptSlug;
+        const targetRecipe = recipes.find((r) => r.slug === slug);
+        if (!targetRecipe) return;
+        btn.disabled = true;
+        btn.textContent = "✨ Optimizing…";
+        const res = await optimizeRecipeWithAi(targetRecipe, true);
+        btn.disabled = false;
+        btn.textContent = "✨ AI Optimize";
+        showToast(res.message);
+        if (res.ok) {
+          await refreshManagedList();
+        }
       });
     });
 
@@ -1212,11 +1240,7 @@ export async function mountAdminPage(): Promise<void> {
     }
   }
 
-  // Save Single Visual Recipe
-  const singleForm = document.getElementById("single-recipe-form") as HTMLFormElement | null;
-  const singleStatus = document.getElementById("single-save-status");
-  singleForm?.addEventListener("submit", async (e: SubmitEvent) => {
-    e.preventDefault();
+  const collectCurrentBuilderRecipe = (): RecipeItem => {
     const catVal = ((document.getElementById("b-cat") as HTMLSelectElement)?.value ??
       "baking") as RecipeCategory;
     const catLabels: Record<RecipeCategory, string> = {
@@ -1240,9 +1264,9 @@ export async function mountAdminPage(): Promise<void> {
       (document.getElementById("b-before") as HTMLTextAreaElement)?.value ?? ""
     ).trim();
 
-    const newRecipe: RecipeItem = {
-      slug: (slugInput?.value ?? "custom-recipe").trim(),
-      title: (titleInput?.value ?? "Mom's Custom Recipe").trim(),
+    return {
+      slug: (slugInput?.value ?? "custom-recipe").trim() || "custom-recipe",
+      title: (titleInput?.value ?? "Mom's Custom Recipe").trim() || "Mom's Custom Recipe",
       subtitle: (
         (document.getElementById("b-subtitle") as HTMLTextAreaElement)?.value ?? ""
       ).trim(),
@@ -1282,6 +1306,30 @@ export async function mountAdminPage(): Promise<void> {
       stepNotes: [],
       reviews: [],
     };
+  };
+
+  // Builder "✨ AI Clean & Organize Layout" button
+  const builderAiBtn = document.getElementById("builder-ai-optimize-btn") as HTMLButtonElement | null;
+  builderAiBtn?.addEventListener("click", async () => {
+    builderAiBtn.disabled = true;
+    builderAiBtn.textContent = "✨ Organizing with AI…";
+    showToast("AI is reviewing your ingredients and reorganizing the flow table…");
+    const draft = collectCurrentBuilderRecipe();
+    const res = await optimizeRecipeWithAi(draft, false);
+    builderAiBtn.disabled = false;
+    builderAiBtn.textContent = "✨ AI Clean & Organize Layout";
+    showToast(res.message);
+    if (res.ok && res.recipe) {
+      populateBuilderFromRecipe(res.recipe);
+    }
+  });
+
+  // Save Single Visual Recipe
+  const singleForm = document.getElementById("single-recipe-form") as HTMLFormElement | null;
+  const singleStatus = document.getElementById("single-save-status");
+  singleForm?.addEventListener("submit", async (e: SubmitEvent) => {
+    e.preventDefault();
+    const newRecipe = collectCurrentBuilderRecipe();
 
     const res = await saveSingleRecipe(newRecipe);
     if (singleStatus) {

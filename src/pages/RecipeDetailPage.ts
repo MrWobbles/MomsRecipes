@@ -7,7 +7,7 @@ import {
   mountRecipeFlowCard,
   renderRecipeFlowCard,
 } from "../components/RecipeFlowTable.js";
-import { checkAdminSession } from "../services/apiClient.js";
+import { checkAdminSession, optimizeRecipeWithAi } from "../services/apiClient.js";
 import type { RecipeItem, SiteConfig } from "../types/recipe.js";
 import { getQueryParam } from "../utils/routing.js";
 import { addRecipeIngredientsToCart, loadCartCount } from "../utils/mealPlanStore.js";
@@ -171,6 +171,14 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
             >
               ✎ Edit Recipe in Studio
             </a>
+            <button
+              class="mr-btn mr-btn--outline mr-btn--block"
+              type="button"
+              id="detail-ai-optimize-btn"
+              hidden
+            >
+              ✨ AI Optimize Layout
+            </button>
             <button class="mr-btn mr-btn--outline mr-btn--block" type="button" id="detail-save-btn" aria-pressed="false" data-slug="${esc(recipe.slug)}">
               ♡ Save to My Recipe Box
             </button>
@@ -283,12 +291,28 @@ export function mountRecipeDetailPage(config: SiteConfig): void {
     window.print();
   });
 
-  // Reveal "✎ Edit Recipe in Studio" button when logged in
+  // Reveal admin-only Edit & AI Optimize buttons when logged in
   void checkAdminSession().then((session) => {
     if (!session.authenticated) return;
     const editBtn = document.getElementById("detail-edit-btn");
     if (editBtn) {
       editBtn.hidden = false;
+    }
+    const aiBtn = document.getElementById("detail-ai-optimize-btn") as HTMLButtonElement | null;
+    if (aiBtn) {
+      aiBtn.hidden = false;
+      aiBtn.addEventListener("click", async () => {
+        aiBtn.disabled = true;
+        aiBtn.textContent = "✨ Optimizing layout with AI…";
+        showToast("Asking AI to clean up ingredients & reorganize flow-table columns…");
+        const res = await optimizeRecipeWithAi(recipe, true);
+        aiBtn.disabled = false;
+        aiBtn.textContent = "✨ AI Optimize Layout";
+        showToast(res.message);
+        if (res.ok && res.recipe) {
+          window.location.reload();
+        }
+      });
     }
   });
 

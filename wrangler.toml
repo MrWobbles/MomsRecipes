@@ -32,3 +32,6 @@ bucket_name = "moms-recipes-backups-r2"
 [[r2_buckets]]
 binding = "MEDIA_R2"
 bucket_name = "moms-recipes-media-r2"
+
+[ai]
+binding = "AI"

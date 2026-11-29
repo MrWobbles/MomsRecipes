@@ -257,6 +257,41 @@ export async function deleteCustomRecipe(slug: string): Promise<ApiResult> {
   return { ok: true, message: `Deleted "${slug}".` };
 }
 
+export async function optimizeRecipeWithAi(
+  recipe: RecipeItem,
+  autoSave = false,
+): Promise<{
+  readonly ok: boolean;
+  readonly message: string;
+  readonly recipe?: RecipeItem;
+}> {
+  try {
+    const res = await fetch("/api/recipes/ai-optimize", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ recipe, autoSave }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      message?: string;
+      recipe?: RecipeItem;
+    };
+    return {
+      ok: Boolean(res.ok && data.ok && data.recipe),
+      message:
+        data.message ??
+        (res.ok ? "AI optimized the recipe layout!" : "AI optimization failed."),
+      recipe: data.recipe,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: "AI optimization requires the live Cloudflare Worker runtime.",
+    };
+  }
+}
+
 export async function importRecipeFromWebsiteUrl(
   url: string,
   autoSave: boolean,
