@@ -17,6 +17,8 @@ export interface BuilderActionDraft {
 export interface VisualCanvasCallbacks {
   readonly getBanners: () => string[];
   readonly setBanners: (banners: string[]) => void;
+  readonly getFinishBanners: () => string[];
+  readonly setFinishBanners: (banners: string[]) => void;
   readonly getIngredients: () => BuilderIngredientDraft[];
   readonly getActions: () => BuilderActionDraft[];
   readonly onMoveIngredientRow: (fromIdx: number, toIdx: number) => void;
@@ -116,6 +118,7 @@ export function renderInteractiveFlowCanvas(
   callbacks: VisualCanvasCallbacks,
 ): void {
   const banners = callbacks.getBanners();
+  const finishBanners = callbacks.getFinishBanners();
   const ingredients = callbacks.getIngredients();
   const actions = callbacks.getActions();
 
@@ -124,6 +127,25 @@ export function renderInteractiveFlowCanvas(
   // Include 1 extra empty "+ Col" column on the right so users can drag or click to expand columns
   const colCount = Math.min(12, maxActionCol);
   const totalCols = 1 + colCount;
+
+  // Detect trailing full-span columns that occur after all ingredients are already covered
+  const trailingFinishCols: number[] = [];
+  if (colCount > 1 && rowCount > 0) {
+    for (let c = colCount; c >= 2; c--) {
+      const colActs = actions.filter((a) => a.columnIndex === c);
+      if (colActs.length !== 1) break;
+      const onlyAct = colActs[0]!;
+      if (onlyAct.startRow > 1 || onlyAct.endRow < rowCount) break;
+      const priorCovered = new Set<number>();
+      for (const a of actions) {
+        if (a.columnIndex < c) {
+          for (let r = a.startRow; r <= a.endRow; r++) priorCovered.add(r);
+        }
+      }
+      if (priorCovered.size < rowCount) break;
+      trailingFinishCols.unshift(c);
+    }
+  }
 
   const prepHtml = (banners.length > 0 ? banners : ["Click to edit prep banner (e.g. Preheat oven to 350°F)"])
     .map(
@@ -238,6 +260,31 @@ export function renderInteractiveFlowCanvas(
     })
     .join("");
 
+  const finishFooterHtml =
+    finishBanners.length > 0
+      ? `<tfoot>${finishBanners
+          .map(
+            (b, idx) => `
+          <tr>
+            <th class="mr-vtable__prep" colspan="${totalCols}" data-v-finish="${idx}" tabindex="0" role="button" title="Click to edit finishing banners">
+              <span style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-sage); margin-right: 0.45rem;">Finish${finishBanners.length > 1 ? ` ${idx + 1}` : ""}:</span>${esc(b)} <span class="mr-vtable__prep-hint">✎</span>
+            </th>
+          </tr>`,
+          )
+          .join("")}</tfoot>`
+      : `<tfoot>
+          <tr>
+            <th class="mr-vtable__prep" colspan="${totalCols}" data-v-finish="0" tabindex="0" role="button" style="opacity: 0.75; font-size: 0.8rem;" title="Click to add optional bottom finishing banners">
+              + Add Finish Banners (optional — bake, cool, rest, serve) <span class="mr-vtable__prep-hint">✎</span>
+            </th>
+          </tr>
+        </tfoot>`;
+
+  const moveFinishBtnHtml =
+    trailingFinishCols.length > 0
+      ? `<button class="mr-btn mr-btn--outline mr-btn--sm" type="button" id="vcanvas-move-finish" title="Move trailing post-combination column(s) into bottom Finish Banners">↓ Move Finish Steps to Footer (${trailingFinishCols.length})</button>`
+      : "";
+
   mountEl.innerHTML = `
     <div class="mr-vcanvas">
       <div class="mr-vcanvas__toolbar">
@@ -249,16 +296,19 @@ export function renderInteractiveFlowCanvas(
           <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="vcanvas-add-ing">+ Add Ingredient Row</button>
           <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="vcanvas-add-col">+ Add Step Column</button>
           <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="vcanvas-edit-banners">✎ Prep Banners</button>
+          <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="vcanvas-edit-finish">✎ Finish Banners</button>
+          ${moveFinishBtnHtml}
         </div>
       </div>
       <div class="mr-flow-wrap">
         <table class="mr-vtable" aria-label="Interactive flow-table editor">
           <thead>${prepHtml}${colHeaderRowHtml}</thead>
           <tbody>${rowsHtml}</tbody>
+          ${finishFooterHtml}
         </table>
       </div>
       <div class="mr-vcanvas__legend">
-        <span><strong>Tap text:</strong> Edit ingredient, step, or prep banner</span>
+        <span><strong>Tap text:</strong> Edit ingredient, step, prep banner, or finish banner</span>
         <span><strong>Drag ⋮⋮:</strong> Reorder ingredient rows or move a step to another column</span>
         <span><strong>Drag ══:</strong> Stretch or shrink how many rows a step covers</span>
       </div>
@@ -320,6 +370,65 @@ export function renderInteractiveFlowCanvas(
   mountEl.querySelector("#vcanvas-edit-banners")?.addEventListener("click", openBannersModal);
   mountEl.querySelectorAll<HTMLElement>("[data-v-prep]").forEach((th) => {
     th.addEventListener("click", openBannersModal);
+  });
+
+  const openFinishBannersModal = (): void => {
+    const currentText = callbacks.getFinishBanners().join("\n");
+    openModalDialog(
+      "Edit Bottom Finish Banners",
+      `
+        <div class="mr-field">
+          <label class="mr-field__label" for="m-finish-banners">One finishing step per line (optional — bake, cool, rest, serve after all ingredients are combined)</label>
+          <textarea class="mr-textarea" id="m-finish-banners" name="finishBanners" rows="3" style="min-height: 5.5rem;" placeholder="Bake at 350°F (175°C) for 30–35 min&#10;Cool in pan 15 min before slicing">${esc(currentText)}</textarea>
+        </div>
+      `,
+      (form) => {
+        const val = (form.elements.namedItem("finishBanners") as HTMLTextAreaElement)?.value ?? "";
+        const lines = val
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        callbacks.setFinishBanners(lines);
+        callbacks.onSyncAll();
+      },
+    );
+  };
+
+  mountEl.querySelector("#vcanvas-edit-finish")?.addEventListener("click", openFinishBannersModal);
+  mountEl.querySelectorAll<HTMLElement>("[data-v-finish]").forEach((th) => {
+    th.addEventListener("click", openFinishBannersModal);
+  });
+
+  mountEl.querySelector("#vcanvas-move-finish")?.addEventListener("click", () => {
+    if (trailingFinishCols.length === 0) return;
+    const trailingSet = new Set(trailingFinishCols);
+    const movedLines: string[] = [];
+    for (const c of trailingFinishCols) {
+      const act = actions.find((a) => a.columnIndex === c);
+      if (!act) continue;
+      const cleanVerb = act.verb.trim();
+      const titleVerb = cleanVerb
+        ? cleanVerb.charAt(0).toUpperCase() + cleanVerb.slice(1)
+        : "Finish";
+      const cleanDetail = act.detail
+        .split(/\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join(" · ");
+      movedLines.push(cleanDetail ? `${titleVerb} — ${cleanDetail}` : titleVerb);
+    }
+    for (let i = actions.length - 1; i >= 0; i--) {
+      const a = actions[i];
+      if (a && trailingSet.has(a.columnIndex)) {
+        actions.splice(i, 1);
+      }
+    }
+    const existingFinish = callbacks.getFinishBanners();
+    callbacks.setFinishBanners([...movedLines, ...existingFinish]);
+    callbacks.onSyncAll();
+    callbacks.onNotify(
+      `Moved ${movedLines.length} finishing step${movedLines.length === 1 ? "" : "s"} to Finish Banners.`,
+    );
   });
 
   // 1b. Inline Column Header buttons (+ insert column, ✕ delete column)

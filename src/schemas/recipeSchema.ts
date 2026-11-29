@@ -29,6 +29,7 @@ export const FlowActionCellSchema = z.object({
 
 export const FlowTableMatrixSchema = z.object({
   prepBanners: z.array(z.string().min(1)),
+  finishBanners: z.array(z.string().min(1)).optional().default([]),
   ingredients: z.array(FlowIngredientRowSchema).min(1),
   actions: z.array(FlowActionCellSchema).min(1),
   columnCount: z.number().int().min(1).max(16),
@@ -197,6 +198,15 @@ function normalizeSingleRecipeCandidate(
     rawBanners.map((b) => String(b).trim()).filter(Boolean).length > 0
       ? rawBanners.map((b) => String(b).trim()).filter(Boolean)
       : ["Prep ingredients and preheat pan or oven as needed"];
+
+  const rawFinishBanners = Array.isArray(rawFt.finishBanners)
+    ? rawFt.finishBanners
+    : Array.isArray(obj.finishBanners)
+      ? obj.finishBanners
+      : typeof rawFt.finishBanner === "string"
+        ? [rawFt.finishBanner]
+        : [];
+  const finishBanners = rawFinishBanners.map((b) => String(b).trim()).filter(Boolean);
 
   const rawIngs = Array.isArray(rawFt.ingredients)
     ? rawFt.ingredients
@@ -416,6 +426,7 @@ function normalizeSingleRecipeCandidate(
         : "Read across the flow table columns from left to right before starting.",
     flowTable: {
       prepBanners,
+      finishBanners,
       ingredients,
       actions,
       columnCount,

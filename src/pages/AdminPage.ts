@@ -334,10 +334,16 @@ Includes both US volume and metric measurements</textarea>
                   </div>
                 </div>
 
-                <div class="mr-field" style="margin-top: 1rem;">
-                  <label class="mr-field__label" for="b-banners">Top Preparation Banners (one per line — spans full table width)</label>
-                  <textarea class="mr-textarea" id="b-banners" style="min-height: 4.5rem;">Butter and flour a 9x5-in loaf pan
+                <div class="mr-admin-grid mr-admin-grid--2" style="margin-top: 1rem;">
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-banners">Top Preparation Banners (one per line — spans full table width)</label>
+                    <textarea class="mr-textarea" id="b-banners" style="min-height: 4.5rem;">Butter and flour a 9x5-in loaf pan
 Preheat oven to 350°F (175°C)</textarea>
+                  </div>
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-finish-banners">Bottom Finish Banners (optional, one per line — bake, cool, serve)</label>
+                    <textarea class="mr-textarea" id="b-finish-banners" style="min-height: 4.5rem;" placeholder="Bake at 350°F (175°C) for 50–55 min&#10;Cool in pan 15 min before slicing"></textarea>
+                  </div>
                 </div>
 
                 <!-- INGREDIENT ROWS -->
@@ -517,6 +523,7 @@ export async function mountAdminPage(): Promise<void> {
   const actListEl = document.getElementById("builder-act-list");
   const visualCanvasEl = document.getElementById("builder-visual-canvas");
   const bannersEl = document.getElementById("b-banners") as HTMLTextAreaElement | null;
+  const finishBannersEl = document.getElementById("b-finish-banners") as HTMLTextAreaElement | null;
   const titleInput = document.getElementById("b-title") as HTMLInputElement | null;
   const slugInput = document.getElementById("b-slug") as HTMLInputElement | null;
 
@@ -531,6 +538,11 @@ export async function mountAdminPage(): Promise<void> {
 
   const buildCurrentMatrix = (): FlowTableMatrix => {
     const banners = (bannersEl?.value ?? "")
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const finishBanners = (finishBannersEl?.value ?? "")
       .split("\n")
       .map((s) => s.trim())
       .filter(Boolean);
@@ -563,6 +575,7 @@ export async function mountAdminPage(): Promise<void> {
 
     return {
       prepBanners: banners.length > 0 ? banners : ["Prep workspace"],
+      finishBanners,
       ingredients,
       actions,
       columnCount: maxCol,
@@ -582,6 +595,17 @@ export async function mountAdminPage(): Promise<void> {
       setBanners: (nextBanners: string[]) => {
         if (bannersEl) {
           bannersEl.value = nextBanners.join("\n");
+        }
+      },
+      getFinishBanners: () => {
+        return (finishBannersEl?.value ?? "")
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      },
+      setFinishBanners: (nextFinish: string[]) => {
+        if (finishBannersEl) {
+          finishBannersEl.value = nextFinish.join("\n");
         }
       },
       getIngredients: () => ingDrafts,
@@ -1045,6 +1069,7 @@ export async function mountAdminPage(): Promise<void> {
     const beforeEl = document.getElementById("b-before") as HTMLTextAreaElement | null;
     if (beforeEl) beforeEl.value = r.beforeYouStart;
     if (bannersEl) bannersEl.value = r.flowTable.prepBanners.join("\n");
+    if (finishBannersEl) finishBannersEl.value = (r.flowTable.finishBanners ?? []).join("\n");
 
     ingDrafts.length = 0;
     for (const ing of r.flowTable.ingredients) {
@@ -1129,6 +1154,7 @@ export async function mountAdminPage(): Promise<void> {
   }
 
   bannersEl?.addEventListener("input", updateLivePreview);
+  finishBannersEl?.addEventListener("input", updateLivePreview);
 
   document.getElementById("add-ing-row-btn")?.addEventListener("click", () => {
     ingDrafts.push({ amountText: "1/2 cup", metricText: "60 g", item: "new ingredient" });

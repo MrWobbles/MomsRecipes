@@ -146,6 +146,7 @@ interface AiOptimizeRequestBody {
 
 interface AiRawFlowResponse {
   readonly prepBanners?: unknown;
+  readonly finishBanners?: unknown;
   readonly ingredients?: unknown;
   readonly actions?: unknown;
   readonly beforeYouStart?: unknown;
@@ -362,8 +363,16 @@ function sanitizeAiFlowTable(
         .slice(0, 4)
     : fallback.prepBanners;
 
+  const finishBanners = Array.isArray(raw.finishBanners)
+    ? raw.finishBanners
+        .map((b) => stripMarkdown(String(b ?? "")))
+        .filter((b) => b.length > 0 && b.length <= 200)
+        .slice(0, 6)
+    : (fallback.finishBanners ?? []);
+
   return {
     prepBanners: prepBanners.length > 0 ? prepBanners : fallback.prepBanners,
+    finishBanners,
     ingredients,
     actions: normalizedActions,
     columnCount: Math.max(1, uniqueCols.length),
@@ -380,13 +389,16 @@ Your job is to transform messy or imported recipes into a crystal-clear, genuine
 HOW A COOKING FOR ENGINEERS FLOW TABLE WORKS (SIDEWAYS TOURNAMENT BRACKET):
 - Top rows ("prepBanners"): Full-width preparation banners for oven preheating, pan lining/greasing, or equipment prep.
 - Left column ("ingredients"): ONLY real, shoppable grocery ingredients — one ingredient per row, with sequential IDs ("i1", "i2", "i3", ...), ordered top-to-bottom in the exact order they are grouped and combined.
-- Right columns ("actions"): Vertical row-spanning cells moving LEFT-TO-RIGHT in chronological order (columnIndex 0, 1, 2, ... up to 6 columns).
+- Right columns ("actions"): Vertical row-spanning cells moving LEFT-TO-RIGHT in chronological order (columnIndex 0, 1, 2, ... up to 6 columns) for steps that prepare or combine ingredients.
+- Bottom rows ("finishBanners"): Full-width finishing banners for POST-COMBINATION steps that happen AFTER all ingredients have already been combined (e.g., rising/shaping, baking, simmering to finish, broiling, cooling, resting, slicing & serving).
   * CRITICAL BRACKET RULE — CUMULATIVE MERGING:
     - Column 0 handles initial sub-mixtures in PARALLEL on separate contiguous groups (e.g., "dissolve yeast" covers ["i1","i2","i3"] while "mix wet" covers ["i4","i5","i6","i7"] in the SAME Column 0).
     - When a later step merges earlier mixtures or adds a new ingredient INTO an existing mixture, its "ingredientIds" MUST include ALL ingredients now in that bowl/pan!
       Example: After Column 0 has ["i1","i2","i3"] (yeast) and ["i4","i5","i6","i7"] (wet), Column 1 "combine & beat in eggs" merges yeast + wet + eggs ("i8"), so its ingredientIds are ["i1","i2","i3","i4","i5","i6","i7","i8"].
     - Then Column 2 "mix dough" adds flour ("i9") into that mixture, so it covers "all" (every ingredient i1..i9)!
-    - NEVER leave any ingredient (like flour!) out of the steps, and NEVER repeat identical full-recipe columns unless each column is a distinct stage (e.g. combine "let rise" and "shape & rise" cleanly so the table stays 4–5 crisp columns instead of 4 redundant full-height columns!).
+    - KEEP the step that incorporates the final batch of ingredients as the last vertical column so every ingredient row flows into its combining step.
+    - PUT subsequent post-combination steps that add NO new ingredients (rise, shape, bake, cool, rest, serve) into "finishBanners" instead of creating redundant full-height vertical columns! This keeps the matrix compact and easy to read on phones and tablets.
+    - NEVER leave any ingredient (like flour!) out of the steps.
 
 STRICT RULES:
 1. LEFT COLUMN ("ingredients") MUST CONTAIN ONLY SHOPPABLE GROCERY INGREDIENTS:
@@ -397,11 +409,14 @@ STRICT RULES:
 2. RIGHT COLUMNS ("actions"):
    - For each action provide:
      * "columnIndex": 0-based integer (0, 1, 2, ...)
-     * "ingredientIds": either an array of the EXACT contiguous ingredient IDs this step operates on (e.g. ["i1","i2","i3"]), OR the string "all" when the step operates on the entire combined recipe!
-     * "verb": short plain-text heading (1–4 words max, NO markdown asterisks like **): "dissolve yeast", "mix wet", "beat in eggs", "knead dough", "rise & shape", "bake"
-     * "detail": concise plain-text temps, times, or cues separated by \\n (NO markdown): "350°F (175°C)\\n15–18 min"
+     * "ingredientIds": either an array of the EXACT contiguous ingredient IDs this step operates on (e.g. ["i1","i2","i3"]), OR the string "all" when the step combines the final ingredients into the whole recipe!
+     * "verb": short plain-text heading (1–4 words max, NO markdown asterisks like **): "bloom yeast", "mix wet", "beat in eggs", "mix dough", "fold in"
+     * "detail": concise plain-text temps, times, or cues separated by \\n (NO markdown): "5 min\\nuntil foamy"
    - Actions in the SAME columnIndex MUST NOT share any ingredientIds.
    - Every single ingredient ("i1" through the last one) MUST be included in the flow!
+3. BOTTOM ROWS ("finishBanners"):
+   - Array of 1–4 concise, plain-text full-width finishing steps (NO markdown) for everything that happens AFTER all ingredients are combined: baking temps/times, doneness cues, cooling, resting, or serving.
+   - If the recipe truly has no post-combination steps (e.g. a no-cook tossed salad), return an empty array [].
 
 GOLD-STANDARD EXAMPLE OUTPUT (Yeast Dinner Rolls):
 {
@@ -422,9 +437,11 @@ GOLD-STANDARD EXAMPLE OUTPUT (Yeast Dinner Rolls):
     { "columnIndex": 0, "ingredientIds": ["i1", "i2", "i3"], "verb": "bloom yeast", "detail": "5 min\\nuntil foamy" },
     { "columnIndex": 0, "ingredientIds": ["i4", "i5", "i6", "i7"], "verb": "mix wet", "detail": "until sugar dissolves" },
     { "columnIndex": 1, "ingredientIds": ["i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8"], "verb": "combine & beat", "detail": "stir yeast, wet & eggs" },
-    { "columnIndex": 2, "ingredientIds": "all", "verb": "mix dough", "detail": "add flour until dough\\npulls from bowl" },
-    { "columnIndex": 3, "ingredientIds": "all", "verb": "rise & shape", "detail": "rise 1 hr, shape rolls,\\nrise again until doubled" },
-    { "columnIndex": 4, "ingredientIds": "all", "verb": "bake", "detail": "350°F (175°C)\\n15–18 min" }
+    { "columnIndex": 2, "ingredientIds": "all", "verb": "mix dough", "detail": "add flour until dough\\npulls from bowl" }
+  ],
+  "finishBanners": [
+    "Rise 1 hr until doubled, shape into rolls, and rise again until puffy",
+    "Bake at 350°F (175°C) for 15–18 min until golden brown"
   ]
 }
 
@@ -438,6 +455,7 @@ Return ONLY valid JSON matching that exact schema (no markdown fences, no commen
     cookMinutes: recipe.cookMinutes,
     beforeYouStart: recipe.beforeYouStart,
     prepBanners: recipe.flowTable.prepBanners,
+    finishBanners: recipe.flowTable.finishBanners ?? [],
     ingredients: recipe.flowTable.ingredients.map((i) => ({
       amountText: i.amountText,
       metricText: i.metricText ?? "",
@@ -629,13 +647,17 @@ export async function handleAiOptimizeRecipe(
           ? ` (⚠️ Approaching free limit: ~${updatedUsage.estimatedRecipesLeft} recipes left today.)`
           : "";
 
+    const finishCount = optimizedMatrix.finishBanners?.length ?? 0;
+    const finishSummary =
+      finishCount > 0 ? `, ${finishCount} finish banner${finishCount === 1 ? "" : "s"}` : "";
+
     return jsonResponse({
       ok: true,
       usage: updatedUsage,
       message:
         (body.autoSave
-          ? `AI optimized "${updatedRecipe.title}" (${optimizedMatrix.ingredients.length} clean ingredients, ${optimizedMatrix.columnCount} columns) and saved it!`
-          : `AI organized "${updatedRecipe.title}" into ${optimizedMatrix.ingredients.length} clean ingredients & ${optimizedMatrix.columnCount} columns — review and click Save!`) +
+          ? `AI optimized "${updatedRecipe.title}" (${optimizedMatrix.ingredients.length} clean ingredients, ${optimizedMatrix.columnCount} columns${finishSummary}) and saved it!`
+          : `AI organized "${updatedRecipe.title}" into ${optimizedMatrix.ingredients.length} clean ingredients, ${optimizedMatrix.columnCount} columns${finishSummary} — review and click Save!`) +
         quotaNote,
       recipe: updatedRecipe,
     });

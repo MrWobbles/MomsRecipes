@@ -26,6 +26,7 @@ export interface FlowActionCell {
 
 export interface FlowTableMatrix {
   readonly prepBanners: readonly string[];
+  readonly finishBanners?: readonly string[];
   readonly ingredients: readonly FlowIngredientRow[];
   readonly actions: readonly FlowActionCell[];
   readonly columnCount: number;

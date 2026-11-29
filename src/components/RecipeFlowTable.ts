@@ -79,13 +79,108 @@ function renderIngredientText(ing: FlowIngredientRow, scale: number): string {
   )}</span> ${esc(ing.item)}`;
 }
 
+const AUTO_FOOTER_STORAGE_KEY = "mr-flow-auto-footer";
+
+function formatActionAsFinishBanner(act: FlowActionCell): string {
+  const cleanVerb = act.verb.trim();
+  const titleVerb = cleanVerb
+    ? cleanVerb.charAt(0).toUpperCase() + cleanVerb.slice(1)
+    : "Finish";
+  const cleanDetail = (act.detail ?? "")
+    .split(/\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(" · ");
+  return cleanDetail ? `${titleVerb} — ${cleanDetail}` : titleVerb;
+}
+
+/**
+ * Finds trailing full-span columns that appear *after* all ingredient rows have
+ * already been combined by earlier columns (e.g. "bake", "cool", "rest").
+ */
+export function detectTrailingFinishColumnIndices(matrix: FlowTableMatrix): number[] {
+  const rowCount = matrix.ingredients.length;
+  if (matrix.columnCount <= 1 || rowCount === 0) return [];
+  const lastRow = rowCount - 1;
+
+  const trailing: number[] = [];
+  for (let c = matrix.columnCount - 1; c >= 1; c--) {
+    const colActions = matrix.actions.filter((a) => a.columnIndex === c);
+    if (colActions.length !== 1) break;
+    const onlyAct = colActions[0]!;
+    if (onlyAct.startRow !== 0 || onlyAct.endRow < lastRow) break;
+
+    const priorCovered = new Set<number>();
+    for (const a of matrix.actions) {
+      if (a.columnIndex < c) {
+        for (let r = a.startRow; r <= a.endRow; r++) {
+          priorCovered.add(r);
+        }
+      }
+    }
+    if (priorCovered.size < rowCount) break;
+    trailing.unshift(c);
+  }
+  return trailing;
+}
+
+function buildEffectiveFlowMatrix(
+  matrix: FlowTableMatrix,
+  autoMoveTrailingToFooter: boolean,
+): FlowTableMatrix {
+  const explicitFinish = (matrix.finishBanners ?? []).filter((b) => b.trim().length > 0);
+  if (!autoMoveTrailingToFooter) {
+    return explicitFinish.length === (matrix.finishBanners?.length ?? 0)
+      ? matrix
+      : { ...matrix, finishBanners: explicitFinish };
+  }
+
+  const trailingCols = detectTrailingFinishColumnIndices(matrix);
+  if (trailingCols.length === 0) {
+    return matrix;
+  }
+
+  const trailingSet = new Set(trailingCols);
+  const autoBanners = trailingCols
+    .map((c) => matrix.actions.find((a) => a.columnIndex === c))
+    .filter((a): a is FlowActionCell => Boolean(a))
+    .map(formatActionAsFinishBanner);
+
+  const remainingActions = matrix.actions.filter((a) => !trailingSet.has(a.columnIndex));
+  const nextColumnCount = Math.max(1, matrix.columnCount - trailingCols.length);
+
+  return {
+    ...matrix,
+    columnCount: nextColumnCount,
+    actions: remainingActions,
+    finishBanners: [...autoBanners, ...explicitFinish],
+  };
+}
+
+function loadAutoFooterPreference(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_FOOTER_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveAutoFooterPreference(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(AUTO_FOOTER_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 /**
  * Computes the exact HTML `<table>` with `rowspan` and `colspan` cells matching
  * the Cooking For Engineers horizontal recipe notation:
  * - Full-width preparation banners across the top (`colspan = 1 + columnCount`)
- * - Left column (`44%`) holds each ingredient row
+ * - Left column holds each ingredient row
  * - Right columns (`0 .. columnCount - 1`) render `rowspan` action cells for
  *   each step, plus empty spacer blocks where rows are not part of that step.
+ * - Optional full-width finishing banners across the bottom (`<tfoot>`)
  */
 export function renderFlowTableGridHtml(matrix: FlowTableMatrix, scale = 1): string {
   const totalCols = 1 + matrix.columnCount;
@@ -235,11 +330,31 @@ export function renderFlowTableGridHtml(matrix: FlowTableMatrix, scale = 1): str
     })
     .join("");
 
+  const finishBanners = (matrix.finishBanners ?? []).filter((b) => b.trim().length > 0);
+  const finishRowsHtml =
+    finishBanners.length > 0
+      ? `<tfoot>${finishBanners
+          .map(
+            (banner, idx) => `
+          <tr>
+            <td class="mr-flow-table__finish" colspan="${totalCols}" tabindex="0" role="button" aria-pressed="false" data-flow-finish="${idx}" title="Tap to check off finishing step">
+              <div class="mr-flow-table__finish-inner">
+                <span class="mr-flow-table__finish-badge" aria-hidden="true">Finish${finishBanners.length > 1 ? ` ${idx + 1}` : ""}</span>
+                <span class="mr-flow-table__finish-text">${esc(banner)}</span>
+                <span class="mr-flow-table__finish-check" aria-hidden="true">✓</span>
+              </div>
+            </td>
+          </tr>`,
+          )
+          .join("")}</tfoot>`
+      : "";
+
   return `
     <table class="mr-flow-table" aria-label="Step-by-step ingredient flow table">
       <colgroup>${colgroupHtml}</colgroup>
       <thead>${prepRowsHtml}${colHeadRowHtml}</thead>
       <tbody>${bodyRowsHtml}</tbody>
+      ${finishRowsHtml}
     </table>
   `;
 }
@@ -282,7 +397,17 @@ export function renderRecipeFlowCard(
       </div>
       <div class="mr-flow-card__colbar" data-flow-colbar hidden>
         <span class="mr-flow-card__colstatus" data-flow-colstatus aria-live="polite"></span>
-        <button class="mr-flow-card__colreset" type="button" data-flow-colreset>Reset Steps</button>
+        <div class="mr-flow-card__colbar-actions">
+          <button
+            class="mr-flow-card__coltoggle"
+            type="button"
+            aria-pressed="false"
+            data-flow-auto-footer
+            hidden
+            title="Automatically move post-combination finishing steps into the bottom footer"
+          >Finish in Footer</button>
+          <button class="mr-flow-card__colreset" type="button" data-flow-colreset hidden>Reset Steps</button>
+        </div>
       </div>
       <div class="mr-flow-wrap mr-flow-wrap--responsive" data-flow-table-mount>
         ${renderFlowTableGridHtml(matrix, 1)}
@@ -356,13 +481,20 @@ export function mountRecipeFlowCard(
   const colBar = root.querySelector<HTMLElement>("[data-flow-colbar]");
   const colStatus = root.querySelector<HTMLElement>("[data-flow-colstatus]");
   const colResetBtn = root.querySelector<HTMLButtonElement>("[data-flow-colreset]");
+  const autoFooterBtn = root.querySelector<HTMLButtonElement>("[data-flow-auto-footer]");
 
   let currentScale = 1;
-  const colCount = Math.max(0, matrix.columnCount);
+  const trailingFinishCols = detectTrailingFinishColumnIndices(matrix);
+  const hasTrailingFinishCols = trailingFinishCols.length > 0;
+  let autoFooterEnabled = hasTrailingFinishCols && loadAutoFooterPreference();
+  let activeMatrix = buildEffectiveFlowMatrix(matrix, autoFooterEnabled);
+  let colCount = Math.max(0, activeMatrix.columnCount);
+
   const openCols = new Set<number>();
   const completedCols = new Set<number>();
   const checkedRows = new Set<number>();
   const highlightedActions = new Set<string>();
+  const checkedFinishRows = new Set<number>();
   let maxOpenCols = colCount;
   let lastOpenedCol: number | null = null;
   let hasInitializedLayout = false;
@@ -475,15 +607,28 @@ export function mountRecipeFlowCard(
     }
 
     if (colBar && colStatus && colResetBtn) {
-      const showBar = openCount < colCount || completedCols.size > 0;
+      const needsReset = openCount < colCount || completedCols.size > 0;
+      const showBar = needsReset || hasTrailingFinishCols;
       colBar.hidden = !showBar;
+      colResetBtn.hidden = !needsReset;
+
+      if (autoFooterBtn) {
+        autoFooterBtn.hidden = !hasTrailingFinishCols;
+        autoFooterBtn.setAttribute("aria-pressed", String(autoFooterEnabled));
+        autoFooterBtn.textContent = autoFooterEnabled
+          ? "Finish in Footer: On"
+          : "Finish in Footer: Off";
+      }
+
       if (showBar) {
-        if (completedCols.size === colCount) {
+        if (completedCols.size === colCount && colCount > 0) {
           colStatus.textContent = `All ${colCount} steps completed`;
         } else if (completedCols.size > 0) {
           colStatus.textContent = `Showing ${openCount} of ${colCount} steps · ${completedCols.size} done`;
-        } else {
+        } else if (openCount < colCount) {
           colStatus.textContent = `Showing ${openCount} of ${colCount} steps · Tap a step header to open or collapse`;
+        } else {
+          colStatus.textContent = `All ${colCount} step columns open`;
         }
         colResetBtn.textContent = maxOpenCols >= colCount ? "Expand All" : "Reset Steps";
       }
@@ -698,14 +843,71 @@ export function mountRecipeFlowCard(
         }
       });
     });
+
+    const finishCells = tableMount.querySelectorAll<HTMLElement>("[data-flow-finish]");
+    const toggleFinishCell = (cell: HTMLElement): void => {
+      const idx = Number(cell.dataset.flowFinish ?? "-1");
+      const next = cell.getAttribute("aria-pressed") !== "true";
+      cell.setAttribute("aria-pressed", String(next));
+      cell.classList.toggle("is-done", next);
+      if (next) checkedFinishRows.add(idx);
+      else checkedFinishRows.delete(idx);
+    };
+    finishCells.forEach((cell) => {
+      const idx = Number(cell.dataset.flowFinish ?? "-1");
+      if (checkedFinishRows.has(idx)) {
+        cell.setAttribute("aria-pressed", "true");
+        cell.classList.add("is-done");
+      }
+      cell.addEventListener("click", () => toggleFinishCell(cell));
+      cell.addEventListener("keydown", (e: KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleFinishCell(cell);
+        }
+      });
+    });
   };
+
+  const rebuildTable = (): void => {
+    if (!tableMount) return;
+    tableMount.innerHTML = renderFlowTableGridHtml(activeMatrix, currentScale);
+    bindInteractiveCells();
+    applyBudgetOnResize(getWrapWidth());
+  };
+
+  autoFooterBtn?.addEventListener("click", () => {
+    autoFooterEnabled = !autoFooterEnabled;
+    saveAutoFooterPreference(autoFooterEnabled);
+    activeMatrix = buildEffectiveFlowMatrix(matrix, autoFooterEnabled);
+    colCount = Math.max(0, activeMatrix.columnCount);
+    checkedFinishRows.clear();
+    // Prune any out-of-range column indices and re-initialize layout cleanly
+    Array.from(openCols).forEach((c) => {
+      if (c >= colCount) openCols.delete(c);
+    });
+    Array.from(completedCols).forEach((c) => {
+      if (c >= colCount) completedCols.delete(c);
+    });
+    hasInitializedLayout = false;
+    rebuildTable();
+    showToast(
+      autoFooterEnabled
+        ? "Moved trailing finishing steps into the bottom footer."
+        : "Restored trailing finishing steps as table columns.",
+    );
+  });
 
   colResetBtn?.addEventListener("click", () => {
     resetColumns();
   });
 
-  bindInteractiveCells();
-  applyBudgetOnResize(getWrapWidth());
+  if (autoFooterEnabled) {
+    rebuildTable();
+  } else {
+    bindInteractiveCells();
+    applyBudgetOnResize(getWrapWidth());
+  }
 
   if (tableMount && typeof ResizeObserver !== "undefined") {
     let lastMeasuredWidth = Math.round(getWrapWidth());
@@ -737,7 +939,7 @@ export function mountRecipeFlowCard(
       scaleInput.value = String(clamped);
     }
     if (tableMount) {
-      tableMount.innerHTML = renderFlowTableGridHtml(matrix, clamped);
+      tableMount.innerHTML = renderFlowTableGridHtml(activeMatrix, clamped);
       bindInteractiveCells();
       syncColumnDom(getWrapWidth());
     }
