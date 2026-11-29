@@ -58,6 +58,16 @@ function extractJsonObject(raw: string): AiRawFlowResponse | null {
   }
 }
 
+function stripMarkdown(input: string): string {
+  return input
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*[*#]+\s*/gm, "")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+
 function sanitizeAiFlowTable(
   raw: AiRawFlowResponse,
   fallback: FlowTableMatrix,
@@ -70,9 +80,9 @@ function sanitizeAiFlowTable(
     const entry = rawIngs[i];
     if (!entry || typeof entry !== "object") continue;
     const obj = entry as Record<string, unknown>;
-    const item = String(obj.item ?? "").trim();
-    const amountText = String(obj.amountText ?? "").trim();
-    const metricText = String(obj.metricText ?? "").trim();
+    const item = stripMarkdown(String(obj.item ?? ""));
+    const amountText = stripMarkdown(String(obj.amountText ?? ""));
+    const metricText = stripMarkdown(String(obj.metricText ?? ""));
     if (!item) continue;
 
     const rowIdx = ingredients.length;
@@ -104,7 +114,7 @@ function sanitizeAiFlowTable(
     const entry = rawActs[i];
     if (!entry || typeof entry !== "object") continue;
     const obj = entry as Record<string, unknown>;
-    const verb = String(obj.verb ?? "").trim();
+    const verb = stripMarkdown(String(obj.verb ?? ""));
     if (!verb) continue;
 
     const col = Math.max(0, Math.min(11, Math.round(Number(obj.columnIndex) || 0)));
@@ -142,7 +152,7 @@ function sanitizeAiFlowTable(
       eR = Math.max(sR, Math.min(maxRow, Math.round(Number(obj.endRow ?? sR))));
     }
 
-    const detail = String(obj.detail ?? "").trim();
+    const detail = stripMarkdown(String(obj.detail ?? ""));
     candidateActions.push({
       id: `ai-act-${candidateActions.length + 1}`,
       columnIndex: col,
@@ -221,7 +231,7 @@ function sanitizeAiFlowTable(
 
   const prepBanners = Array.isArray(raw.prepBanners)
     ? raw.prepBanners
-        .map((b) => String(b ?? "").trim())
+        .map((b) => stripMarkdown(String(b ?? "")))
         .filter((b) => b.length > 0 && b.length <= 160)
         .slice(0, 4)
     : fallback.prepBanners;
@@ -262,8 +272,8 @@ STRICT RULES:
    - For each action provide:
      * "columnIndex": 0-based integer (0, 1, 2, ...)
      * "ingredientIds": either an array of the EXACT contiguous ingredient IDs this step operates on (e.g. ["i1","i2","i3"]), OR the string "all" when the step operates on the entire combined recipe!
-     * "verb": short bold heading (1–4 words max: "dissolve yeast", "mix wet", "beat in eggs", "knead dough", "rise & shape", "bake")
-     * "detail": concise temps, times, or cues separated by \\n (e.g. "350°F (175°C)\\n15–18 min")
+     * "verb": short plain-text heading (1–4 words max, NO markdown asterisks like **): "dissolve yeast", "mix wet", "beat in eggs", "knead dough", "rise & shape", "bake"
+     * "detail": concise plain-text temps, times, or cues separated by \\n (NO markdown): "350°F (175°C)\\n15–18 min"
    - Actions in the SAME columnIndex MUST NOT share any ingredientIds.
    - Every single ingredient ("i1" through the last one) MUST be included in the flow!
 
@@ -433,8 +443,9 @@ export async function handleAiOptimizeRecipe(
     }
 
     const updatedBefore =
-      typeof parsedJson.beforeYouStart === "string" && parsedJson.beforeYouStart.trim().length > 5
-        ? parsedJson.beforeYouStart.trim()
+      typeof parsedJson.beforeYouStart === "string" &&
+      stripMarkdown(parsedJson.beforeYouStart).length > 5
+        ? stripMarkdown(parsedJson.beforeYouStart)
         : inputRecipe.beforeYouStart;
 
     const updatedRecipe: RecipeItem = {
