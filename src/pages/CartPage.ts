@@ -3,24 +3,17 @@ import type {
   WalmartIngredientSearchResult,
   WalmartProductOption,
 } from "../types/cart.js";
-import type { RecipeItem, SiteConfig } from "../types/recipe.js";
+import type { SiteConfig } from "../types/recipe.js";
 import {
-  loadMealPlan,
-  saveMealPlan,
-  setMealPlanScale,
-  toggleMealPlanRecipe,
+  clearCartItems,
+  loadCartItems,
+  saveCartItems,
+  type StoredCartItem,
 } from "../utils/mealPlanStore.js";
 import { esc, safeUrl } from "../utils/sanitize.js";
 import { showToast, syncPageMeta } from "../utils/seoMeta.js";
 
-interface CartLineItem {
-  id: string;
-  query: string;
-  displayName: string;
-  sources: Array<{ recipeTitle: string; amountLabel: string }>;
-  quantity: number;
-  removed: boolean;
-  addedInWalmart: boolean;
+interface RuntimeCartItem extends StoredCartItem {
   searchUrl: string;
   options: WalmartProductOption[];
   selectedOptionIndex: number;
@@ -28,141 +21,77 @@ interface CartLineItem {
   loadingSub: boolean;
 }
 
-function cleanIngredientForWalmart(rawItem: string): string {
-  const primary = rawItem.split(/\s*(?:\+|;)\s*/)[0] ?? rawItem;
-  return primary
-    .replace(/\([^)]*\)/g, " ")
-    .replace(
-      /\b(?:softened|melted|room temperature|chopped|finely|coarsely|diced|minced|sliced|grated|shredded|crushed|freshly|packed|sifted|divided|optional|to taste|peeled|cored|seeded|drained|rinsed|beaten|lightly|whisked|thawed|cooked|uncooked|cubed|halved|quartered|trimmed|torn|crumbled|toasted|roasted|warm|cold|chilled|hot|boiling|lukewarm)\b/gi,
-      " ",
-    )
-    .replace(/,.*$/, "")
-    .replace(/[^a-zA-Z0-9\s'-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function formatScaleLabel(scale: number): string {
-  if (Math.abs(scale - 0.5) < 0.01) return "½×";
-  return `${Math.round(scale * 100) / 100}×`;
-}
-
-function buildCombinedCartLines(
-  recipes: readonly RecipeItem[],
-  plan: readonly { slug: string; scale: number }[],
-): CartLineItem[] {
-  const byKey = new Map<string, CartLineItem>();
-
-  for (const entry of plan) {
-    const recipe = recipes.find((r) => r.slug === entry.slug);
-    if (!recipe) continue;
-
-    for (const ing of recipe.flowTable.ingredients) {
-      const cleaned = cleanIngredientForWalmart(ing.item || ing.amountText);
-      if (!cleaned) continue;
-      const key = cleaned.toLowerCase();
-      const scalePrefix =
-        Math.abs(entry.scale - 1) > 0.01 ? `${formatScaleLabel(entry.scale)} of ` : "";
-      const amountLabel = `${scalePrefix}${ing.amountText}${ing.metricText ? ` (${ing.metricText})` : ""}`.trim();
-
-      const existing = byKey.get(key);
-      if (existing) {
-        existing.sources.push({ recipeTitle: recipe.title, amountLabel });
-      } else {
-        byKey.set(key, {
-          id: `item-${byKey.size + 1}-${key.replace(/[^a-z0-9]+/g, "-")}`,
-          query: cleaned,
-          displayName: cleaned,
-          sources: [{ recipeTitle: recipe.title, amountLabel }],
-          quantity: 1,
-          removed: false,
-          addedInWalmart: false,
-          searchUrl: `https://www.walmart.com/search?q=${encodeURIComponent(cleaned)}`,
-          options: [],
-          selectedOptionIndex: 0,
-          substituting: false,
-          loadingSub: false,
-        });
-      }
-    }
-  }
-
-  return Array.from(byKey.values());
-}
-
 function formatPrice(val: number): string {
   return `$${val.toFixed(2)}`;
 }
 
-export function renderCartPage(config: SiteConfig): string {
-  const hasRecipes = config.recipes.length > 0;
+function hydrateItems(stored: readonly StoredCartItem[]): RuntimeCartItem[] {
+  return stored.map((s) => ({
+    ...s,
+    sources: [...s.sources],
+    searchUrl: `https://www.walmart.com/search?q=${encodeURIComponent(s.query)}`,
+    options: [],
+    selectedOptionIndex: 0,
+    substituting: false,
+    loadingSub: false,
+  }));
+}
 
+function persistRuntimeItems(items: readonly RuntimeCartItem[]): void {
+  saveCartItems(
+    items.map((i) => ({
+      id: i.id,
+      query: i.query,
+      displayName: i.displayName,
+      sources: i.sources,
+      quantity: i.quantity,
+      removed: i.removed,
+      addedInWalmart: i.addedInWalmart,
+    })),
+  );
+}
+
+export function renderCartPage(_config: SiteConfig): string {
   return `
     <section class="mr-phead" aria-labelledby="cart-title">
       <div class="mr-container">
         <div class="mr-phead__inner">
           <p class="mr-note">Grocery Cart Builder</p>
-          <h1 id="cart-title">Build Your <span class="mr-hl">W</span>almart Cart</h1>
+          <h1 id="cart-title">Your <span class="mr-hl">W</span>almart Cart</h1>
           <p class="mr-phead__lede">
-            Pick the recipes you want to make, review the combined ingredients &amp; prices, swap any substitutions, remove what you already have, and send straight to the Walmart app or website.
+            Review the ingredients you added from your recipes, check prices, swap substitutions, remove pantry staples, and open straight into the Walmart app or website.
           </p>
         </div>
       </div>
     </section>
 
-    <section class="mr-section mr-section--tight" aria-label="Meal Planner and Walmart Cart Builder">
+    <section class="mr-section mr-section--tight" aria-label="Walmart Grocery Cart Review">
       <div class="mr-container mr-cart-layout">
-        ${
-          hasRecipes
-            ? `
-          <div class="mr-cart-card">
-            <div class="mr-cart-card__head">
-              <div>
-                <h2>1. Pick What You Want to Make</h2>
-                <p class="mr-cart-card__sub">Check off one or more recipes and adjust batch sizes if needed.</p>
-              </div>
-              <div class="mr-cart-card__actions">
-                <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="cart-select-all">Select All</button>
-                <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" id="cart-clear-all">Clear</button>
-              </div>
+        <div class="mr-cart-card" id="cart-review-section">
+          <div class="mr-cart-card__head">
+            <div>
+              <h2>Ingredients to Buy</h2>
+              <p class="mr-cart-card__sub" id="cart-review-sub">Loading your cart…</p>
             </div>
-            <div class="mr-cart-recipes" id="cart-recipe-picker"></div>
-          </div>
-
-          <div class="mr-cart-card" id="cart-review-section">
-            <div class="mr-cart-card__head">
-              <div>
-                <h2>2. Review Ingredients, Prices &amp; Substitutions</h2>
-                <p class="mr-cart-card__sub" id="cart-review-sub">Select at least one recipe above to build your cart.</p>
-              </div>
-              <div class="mr-cart-card__actions">
-                <button class="mr-btn mr-btn--primary mr-btn--sm" type="button" id="cart-refresh-walmart">↻ Refresh Walmart Prices</button>
-              </div>
-            </div>
-
-            <div id="cart-api-banner"></div>
-            <div id="cart-items-root"></div>
-
-            <form class="mr-cart-add-custom" id="cart-add-custom-form" novalidate>
-              <label class="mr-sr-only" for="cart-custom-input">Add extra grocery item</label>
-              <input class="mr-input" id="cart-custom-input" type="text" placeholder="Add an extra item (e.g. paper towels, milk, parchment paper)..." />
-              <button class="mr-btn mr-btn--soft mr-btn--sm" type="submit">+ Add Item</button>
-            </form>
-
-            <div id="cart-removed-root"></div>
-            <div class="mr-cart-summary" id="cart-summary-bar"></div>
-          </div>
-        `
-            : `
-          <div class="mr-cart-card" style="text-align: center; padding: 2.5rem 1.5rem;">
-            <h2>No recipes in your Recipe Box yet</h2>
-            <p style="margin-top: 0.5rem; color: var(--color-text-secondary);">Add a recipe in Kitchen Studio first, then come back here to build your Walmart grocery cart.</p>
-            <div style="margin-top: 1.25rem;">
-              <a class="mr-btn mr-btn--primary" href="/admin.html">Open Kitchen Studio</a>
+            <div class="mr-cart-card__actions">
+              <a class="mr-btn mr-btn--soft mr-btn--sm" href="/recipes.html">+ Browse Recipes</a>
+              <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" id="cart-refresh-walmart">↻ Refresh Prices</button>
+              <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" id="cart-clear-all">Clear Cart</button>
             </div>
           </div>
-        `
-        }
+
+          <div id="cart-api-banner"></div>
+          <div id="cart-items-root"></div>
+
+          <form class="mr-cart-add-custom" id="cart-add-custom-form" novalidate>
+            <label class="mr-sr-only" for="cart-custom-input">Add extra grocery item</label>
+            <input class="mr-input" id="cart-custom-input" type="text" placeholder="Add an extra item (e.g. paper towels, milk, parchment paper)..." />
+            <button class="mr-btn mr-btn--soft mr-btn--sm" type="submit">+ Add Item</button>
+          </form>
+
+          <div id="cart-removed-root"></div>
+          <div class="mr-cart-summary" id="cart-summary-bar"></div>
+        </div>
       </div>
     </section>
   `;
@@ -170,11 +99,10 @@ export function renderCartPage(config: SiteConfig): string {
 
 export function mountCartPage(config: SiteConfig): void {
   syncPageMeta(
-    `Walmart Grocery Cart Builder — ${config.siteName}`,
-    "Pick recipes to cook, review ingredients and Walmart prices, make substitutions, and build your Walmart cart.",
+    `Walmart Grocery Cart — ${config.siteName}`,
+    "Review recipe ingredients, check Walmart prices, swap substitutions, remove items, and send to Walmart.",
   );
 
-  const pickerEl = document.getElementById("cart-recipe-picker");
   const itemsRoot = document.getElementById("cart-items-root");
   const removedRoot = document.getElementById("cart-removed-root");
   const summaryBar = document.getElementById("cart-summary-bar");
@@ -182,15 +110,15 @@ export function mountCartPage(config: SiteConfig): void {
   const apiBannerEl = document.getElementById("cart-api-banner");
   const refreshBtn = document.getElementById("cart-refresh-walmart") as HTMLButtonElement | null;
 
-  if (!pickerEl || !itemsRoot || !removedRoot || !summaryBar) return;
+  if (!itemsRoot || !removedRoot || !summaryBar) return;
 
-  let cartLines: CartLineItem[] = [];
+  let cartLines: RuntimeCartItem[] = hydrateItems(loadCartItems());
   let walmartConfigured = false;
   let walmartBannerMessage = "";
   let isFetchingPrices = false;
   const walmartCache = new Map<string, WalmartIngredientSearchResult>();
 
-  const applyCachedMatches = (lines: CartLineItem[]): void => {
+  const applyCachedMatches = (lines: RuntimeCartItem[]): void => {
     for (const line of lines) {
       const hit = walmartCache.get(line.query.toLowerCase());
       if (hit) {
@@ -203,89 +131,15 @@ export function mountCartPage(config: SiteConfig): void {
     }
   };
 
-  const renderRecipePicker = (): void => {
-    const plan = loadMealPlan();
-    const planMap = new Map(plan.map((e) => [e.slug, e.scale]));
-
-    pickerEl.innerHTML = config.recipes
-      .map((r) => {
-        const selected = planMap.has(r.slug);
-        const scale = planMap.get(r.slug) ?? 1;
-        return `
-          <div class="mr-cart-recipe ${selected ? "mr-cart-recipe--selected" : ""}" data-plan-card="${esc(r.slug)}">
-            <label class="mr-cart-recipe__checkwrap">
-              <input type="checkbox" class="mr-cart-recipe__chk" data-plan-toggle="${esc(r.slug)}" ${selected ? "checked" : ""} />
-              <img class="mr-cart-recipe__thumb" src="${safeUrl(r.heroImageUrl)}" alt="" width="64" height="64" loading="lazy" />
-              <span class="mr-cart-recipe__info">
-                <strong>${esc(r.title)}</strong>
-                <small>${r.flowTable.ingredients.length} ingredients · ${esc(r.servings)}</small>
-              </span>
-            </label>
-            ${
-              selected
-                ? `
-              <div class="mr-cart-recipe__scale" aria-label="Batch multiplier for ${esc(r.title)}">
-                <button type="button" class="mr-cart-scale-pill ${Math.abs(scale - 0.5) < 0.01 ? "is-on" : ""}" data-plan-scale="${esc(r.slug)}" data-val="0.5">½×</button>
-                <button type="button" class="mr-cart-scale-pill ${Math.abs(scale - 1) < 0.01 ? "is-on" : ""}" data-plan-scale="${esc(r.slug)}" data-val="1">1×</button>
-                <button type="button" class="mr-cart-scale-pill ${Math.abs(scale - 2) < 0.01 ? "is-on" : ""}" data-plan-scale="${esc(r.slug)}" data-val="2">2×</button>
-                <input
-                  type="number"
-                  class="mr-cart-scale-input"
-                  min="0.1"
-                  max="50"
-                  step="any"
-                  value="${scale}"
-                  aria-label="Custom multiplier for ${esc(r.title)}"
-                  data-plan-scale-input="${esc(r.slug)}"
-                />
-              </div>`
-                : ""
-            }
-          </div>
-        `;
-      })
-      .join("");
-
-    pickerEl.querySelectorAll<HTMLInputElement>("[data-plan-toggle]").forEach((chk) => {
-      chk.addEventListener("change", () => {
-        const slug = chk.dataset.planToggle;
-        if (!slug) return;
-        toggleMealPlanRecipe(slug, 1);
-        rebuildCartFromPlan(true);
-      });
-    });
-
-    pickerEl.querySelectorAll<HTMLButtonElement>("[data-plan-scale]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const slug = btn.dataset.planScale;
-        const val = Number(btn.dataset.val ?? "1");
-        if (!slug) return;
-        setMealPlanScale(slug, val);
-        rebuildCartFromPlan(false);
-      });
-    });
-
-    pickerEl.querySelectorAll<HTMLInputElement>("[data-plan-scale-input]").forEach((inp) => {
-      inp.addEventListener("change", () => {
-        const slug = inp.dataset.planScaleInput;
-        const val = Number(inp.value);
-        if (!slug || !Number.isFinite(val) || val <= 0) return;
-        setMealPlanScale(slug, val);
-        rebuildCartFromPlan(false);
-      });
-    });
-  };
-
   const renderCartItems = (): void => {
     const activeLines = cartLines.filter((l) => !l.removed);
     const removedLines = cartLines.filter((l) => l.removed);
-    const selectedPlan = loadMealPlan();
 
     if (reviewSub) {
       reviewSub.textContent =
-        selectedPlan.length === 0 && activeLines.length === 0
-          ? "Select at least one recipe above to build your cart."
-          : `${activeLines.length} active item${activeLines.length === 1 ? "" : "s"} from ${selectedPlan.length} selected recipe${selectedPlan.length === 1 ? "" : "s"}.`;
+        activeLines.length === 0
+          ? "Your cart is empty — add ingredients from any recipe page or add a custom item below."
+          : `${activeLines.length} active item${activeLines.length === 1 ? "" : "s"} ready for Walmart.`;
     }
 
     if (apiBannerEl) {
@@ -296,7 +150,7 @@ export function mountCartPage(config: SiteConfig): void {
           <div class="mr-cart-banner mr-cart-banner--note">
             <strong>1-Tap Walmart Mode:</strong> ${esc(
               walmartBannerMessage ||
-                "Tap any item to open it directly in the Walmart app/website, or add your Walmart.io Affiliate API keys (WALMART_CONSUMER_ID & WALMART_PRIVATE_KEY) in Cloudflare to show live prices and 1-click multi-item cart links.",
+                "Tap any item to open it directly in the Walmart app/website, or add your Walmart.io Affiliate API keys to show live prices and 1-click multi-item cart links.",
             )}
           </div>
         `;
@@ -308,7 +162,11 @@ export function mountCartPage(config: SiteConfig): void {
     if (activeLines.length === 0) {
       itemsRoot.innerHTML = `
         <div class="mr-cart-empty">
-          <p>No ingredients in your cart yet. Check off recipes above or add a custom item below.</p>
+          <p>No ingredients in your cart yet.</p>
+          <p style="margin-top: 0.4rem;">Open any recipe and click <strong>🛒 Add All Ingredients to Cart</strong> or tap <strong>+🛒</strong> next to individual ingredients.</p>
+          <div style="margin-top: 1rem;">
+            <a class="mr-btn mr-btn--primary mr-btn--sm" href="/recipes.html">Browse Recipes →</a>
+          </div>
         </div>
       `;
     } else {
@@ -321,7 +179,10 @@ export function mountCartPage(config: SiteConfig): void {
               const lineTotal = unitPrice !== null ? unitPrice * line.quantity : null;
               const walmartHref = selectedOpt?.productUrl || line.searchUrl;
               const sourcesHtml = line.sources
-                .map((s) => `<span class="mr-cart-item__src">${esc(s.amountLabel)} · ${esc(s.recipeTitle)}</span>`)
+                .map(
+                  (s) =>
+                    `<span class="mr-cart-item__src">${esc(s.amountLabel)} · ${esc(s.recipeTitle)}</span>`,
+                )
                 .join("");
 
               const subPanelHtml = line.substituting
@@ -409,7 +270,6 @@ export function mountCartPage(config: SiteConfig): void {
       `;
     }
 
-    // Removed / Pantry items
     if (removedLines.length > 0) {
       removedRoot.innerHTML = `
         <details class="mr-cart-removed">
@@ -431,7 +291,6 @@ export function mountCartPage(config: SiteConfig): void {
       removedRoot.innerHTML = "";
     }
 
-    // Summary bar & Walmart Cart CTA
     const pricedLines = activeLines.filter(
       (l) => (l.options[l.selectedOptionIndex]?.salePrice ?? null) !== null,
     );
@@ -493,6 +352,7 @@ export function mountCartPage(config: SiteConfig): void {
         const line = cartLines.find((l) => l.id === btn.dataset.qtyDec);
         if (line && line.quantity > 1) {
           line.quantity -= 1;
+          persistRuntimeItems(cartLines);
           renderCartItems();
         }
       });
@@ -503,6 +363,7 @@ export function mountCartPage(config: SiteConfig): void {
         const line = cartLines.find((l) => l.id === btn.dataset.qtyInc);
         if (line && line.quantity < 50) {
           line.quantity += 1;
+          persistRuntimeItems(cartLines);
           renderCartItems();
         }
       });
@@ -513,6 +374,7 @@ export function mountCartPage(config: SiteConfig): void {
         const line = cartLines.find((l) => l.id === btn.dataset.removeLine);
         if (line) {
           line.removed = true;
+          persistRuntimeItems(cartLines);
           renderCartItems();
           showToast(`Removed "${line.displayName}" from cart.`);
         }
@@ -524,6 +386,7 @@ export function mountCartPage(config: SiteConfig): void {
         const line = cartLines.find((l) => l.id === btn.dataset.restoreLine);
         if (line) {
           line.removed = false;
+          persistRuntimeItems(cartLines);
           renderCartItems();
         }
       });
@@ -534,6 +397,7 @@ export function mountCartPage(config: SiteConfig): void {
         const line = cartLines.find((l) => l.id === link.dataset.markWm);
         if (line) {
           line.addedInWalmart = true;
+          persistRuntimeItems(cartLines);
           renderCartItems();
         }
       });
@@ -583,6 +447,7 @@ export function mountCartPage(config: SiteConfig): void {
         line.query = nextQuery;
         line.displayName = nextQuery;
         line.loadingSub = true;
+        persistRuntimeItems(cartLines);
         renderCartItems();
 
         const res = await searchWalmartProducts([nextQuery]);
@@ -650,44 +515,11 @@ export function mountCartPage(config: SiteConfig): void {
     renderCartItems();
   };
 
-  const rebuildCartFromPlan = (triggerFetch: boolean): void => {
-    const plan = loadMealPlan();
-    const prevByQuery = new Map(cartLines.map((l) => [l.query.toLowerCase(), l]));
-    const customLines = cartLines.filter(
-      (l) => l.sources.length === 1 && l.sources[0]?.recipeTitle === "Custom Extra",
-    );
-
-    const nextLines = buildCombinedCartLines(config.recipes, plan);
-    for (const line of nextLines) {
-      const prev = prevByQuery.get(line.query.toLowerCase());
-      if (prev) {
-        line.quantity = prev.quantity;
-        line.removed = prev.removed;
-        line.addedInWalmart = prev.addedInWalmart;
-        line.selectedOptionIndex = prev.selectedOptionIndex;
-        line.options = prev.options;
-        line.searchUrl = prev.searchUrl;
-      }
-    }
-
-    cartLines = [...nextLines, ...customLines];
-    applyCachedMatches(cartLines);
-    renderRecipePicker();
-    renderCartItems();
-
-    if (triggerFetch && cartLines.some((l) => !l.removed)) {
-      void fetchMissingWalmartPrices();
-    }
-  };
-
-  document.getElementById("cart-select-all")?.addEventListener("click", () => {
-    saveMealPlan(config.recipes.map((r) => ({ slug: r.slug, scale: 1 })));
-    rebuildCartFromPlan(true);
-  });
-
   document.getElementById("cart-clear-all")?.addEventListener("click", () => {
-    saveMealPlan([]);
-    rebuildCartFromPlan(false);
+    cartLines = [];
+    clearCartItems();
+    renderCartItems();
+    showToast("Cleared your Walmart cart.");
   });
 
   refreshBtn?.addEventListener("click", () => {
@@ -705,7 +537,7 @@ export function mountCartPage(config: SiteConfig): void {
       id: `custom-${Date.now()}`,
       query: val,
       displayName: val,
-      sources: [{ recipeTitle: "Custom Extra", amountLabel: "1 item" }],
+      sources: [{ recipeSlug: "custom", recipeTitle: "Custom Extra", amountLabel: "1 item" }],
       quantity: 1,
       removed: false,
       addedInWalmart: false,
@@ -716,8 +548,12 @@ export function mountCartPage(config: SiteConfig): void {
       loadingSub: false,
     });
     if (customInput) customInput.value = "";
+    persistRuntimeItems(cartLines);
     void fetchMissingWalmartPrices();
   });
 
-  rebuildCartFromPlan(true);
+  renderCartItems();
+  if (cartLines.some((l) => !l.removed)) {
+    void fetchMissingWalmartPrices();
+  }
 }

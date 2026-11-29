@@ -1,4 +1,5 @@
 import type { FlowActionCell, FlowIngredientRow, FlowTableMatrix } from "../types/recipe.js";
+import { addIngredientToCart, isIngredientInCart } from "../utils/mealPlanStore.js";
 import { esc } from "../utils/sanitize.js";
 import { showToast } from "../utils/seoMeta.js";
 
@@ -176,13 +177,23 @@ export function renderFlowTableGridHtml(matrix: FlowTableMatrix, scale = 1): str
       }
 
       const checkboxId = `flow-chk-${esc(ing.id)}`;
+      const inCart = isIngredientInCart(ing.item || ing.amountText);
       return `
       <tr data-flow-row="${rowIndex}">
         <td class="mr-flow-table__ing" data-flow-ing-cell>
-          <label class="mr-flow-table__ing-inner" for="${checkboxId}">
-            <input class="mr-flow-table__check" id="${checkboxId}" type="checkbox" data-flow-check="${rowIndex}" />
-            <span>${renderIngredientText(ing, scale)}</span>
-          </label>
+          <div class="mr-flow-table__ing-row">
+            <label class="mr-flow-table__ing-inner" for="${checkboxId}">
+              <input class="mr-flow-table__check" id="${checkboxId}" type="checkbox" data-flow-check="${rowIndex}" />
+              <span>${renderIngredientText(ing, scale)}</span>
+            </label>
+            <button
+              type="button"
+              class="mr-flow-table__cart-btn ${inCart ? "is-added" : ""}"
+              data-flow-add-ing="${rowIndex}"
+              title="${inCart ? "In Walmart Cart (click to add again)" : "Add this ingredient to Walmart Cart"}"
+              aria-label="Add ${esc(ing.item)} to Walmart Cart"
+            >${inCart ? "✓" : "+🛒"}</button>
+          </div>
         </td>
         ${actionCellsHtml.join("")}
       </tr>`;
@@ -248,6 +259,7 @@ export function mountRecipeFlowCard(
   matrix: FlowTableMatrix,
   containerId = "recipe-flow-root",
   onScaleChange?: (scale: number) => void,
+  recipeMeta?: { readonly slug: string; readonly title: string },
 ): void {
   const root = document.getElementById(containerId);
   if (!root) return;
@@ -257,6 +269,7 @@ export function mountRecipeFlowCard(
   const scaleInput = root.querySelector<HTMLInputElement>("[data-flow-scale-input]");
   const scaleCustomWrap = scaleInput?.closest<HTMLElement>(".mr-flow-card__scale-custom");
   const printBtn = root.querySelector<HTMLButtonElement>("[data-flow-print]");
+  let currentScale = 1;
 
   const bindInteractiveCells = (): void => {
     if (!tableMount) return;
@@ -265,6 +278,31 @@ export function mountRecipeFlowCard(
       chk.addEventListener("change", () => {
         const cell = chk.closest<HTMLElement>("[data-flow-ing-cell]");
         cell?.classList.toggle("mr-flow-table__ing--checked", chk.checked);
+      });
+    });
+
+    const addIngBtns = tableMount.querySelectorAll<HTMLButtonElement>("[data-flow-add-ing]");
+    addIngBtns.forEach((btn) => {
+      btn.addEventListener("click", (e: MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rowIdx = Number(btn.dataset.flowAddIng ?? "-1");
+        const ing = matrix.ingredients[rowIdx];
+        if (!ing) return;
+        const added = addIngredientToCart({
+          recipeSlug: recipeMeta?.slug ?? "recipe",
+          recipeTitle: recipeMeta?.title ?? "Recipe",
+          amountText: ing.amountText,
+          metricText: ing.metricText,
+          item: ing.item,
+          scale: currentScale,
+        });
+        if (added) {
+          btn.classList.add("is-added");
+          btn.textContent = "✓";
+          btn.title = "In Walmart Cart (click to add again)";
+          showToast(`Added "${added.displayName}" to your Walmart Cart.`);
+        }
       });
     });
 
@@ -290,6 +328,7 @@ export function mountRecipeFlowCard(
   const applyScale = (rawScale: number, notify: boolean, syncInputValue: boolean): void => {
     if (!Number.isFinite(rawScale) || rawScale <= 0) return;
     const clamped = Math.min(100, Math.max(0.05, rawScale));
+    currentScale = clamped;
     let matchedPreset = false;
     scaleBtns.forEach((b) => {
       const presetVal = Number(b.dataset.flowScale ?? "1");

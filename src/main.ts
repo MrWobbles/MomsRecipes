@@ -108,7 +108,7 @@ async function bootstrapApp(): Promise<void> {
   mountHeader(SITE_CONFIG, route);
   mountFooter(SITE_CONFIG);
 
-  if (route === "home" || route === "recipes" || route === "recipe" || route === "cart") {
+  if (route === "home" || route === "recipes" || route === "recipe") {
     const { recipes } = await fetchAllRecipes();
     const mergedConfig: SiteConfig = {
       ...SITE_CONFIG,

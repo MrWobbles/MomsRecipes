@@ -3,7 +3,7 @@ import {
   importRecipeFromWebsiteUrl,
 } from "../services/apiClient.js";
 import type { SiteConfig } from "../types/recipe.js";
-import { loadMealPlan } from "../utils/mealPlanStore.js";
+import { loadCartCount } from "../utils/mealPlanStore.js";
 import type { RouteId } from "../utils/routing.js";
 import { esc, safeUrl } from "../utils/sanitize.js";
 import { showToast } from "../utils/seoMeta.js";
@@ -11,7 +11,7 @@ import { showToast } from "../utils/seoMeta.js";
 let headerDocumentListenersBound = false;
 
 export function renderHeader(config: SiteConfig, activeRoute: RouteId): string {
-  const cartCount = loadMealPlan().length;
+  const cartCount = loadCartCount();
   const navLinksHtml = config.navLinks
     .map((item) => {
       const isCurrent =
@@ -109,10 +109,10 @@ export function mountHeader(config: SiteConfig, activeRoute: RouteId): void {
 
   if (!headerDocumentListenersBound) {
     headerDocumentListenersBound = true;
-    window.addEventListener("mr:plan-change", () => {
+    window.addEventListener("mr:cart-change", () => {
       const badge = document.getElementById("header-cart-badge");
       if (!badge) return;
-      const count = loadMealPlan().length;
+      const count = loadCartCount();
       badge.textContent = String(count);
       badge.hidden = count === 0;
     });
