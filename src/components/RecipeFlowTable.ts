@@ -91,6 +91,15 @@ export function renderFlowTableGridHtml(matrix: FlowTableMatrix, scale = 1): str
   const totalCols = 1 + matrix.columnCount;
   const rowCount = matrix.ingredients.length;
 
+  const colgroupHtml = [
+    `<col class="mr-flow-table__col-ing" data-flow-colgroup="ing" />`,
+    ...Array.from(
+      { length: matrix.columnCount },
+      (_, colIndex) =>
+        `<col class="mr-flow-table__col-step" data-flow-colgroup="${colIndex}" />`,
+    ),
+  ].join("");
+
   const prepRowsHtml = matrix.prepBanners
     .map(
       (banner) => `
@@ -99,6 +108,32 @@ export function renderFlowTableGridHtml(matrix: FlowTableMatrix, scale = 1): str
       </tr>`,
     )
     .join("");
+
+  const colHeadRowHtml =
+    matrix.columnCount > 0
+      ? `
+      <tr class="mr-flow-table__colhead-row">
+        <th class="mr-flow-table__colhead mr-flow-table__colhead--ing" scope="col">Ingredients</th>
+        ${Array.from({ length: matrix.columnCount }, (_, colIndex) => {
+          const stepNum = colIndex + 1;
+          return `
+            <th class="mr-flow-table__colhead mr-flow-table__colhead--step" scope="col" data-flow-col="${colIndex}">
+              <button
+                type="button"
+                class="mr-flow-table__colbtn"
+                data-flow-col-toggle="${colIndex}"
+                aria-expanded="true"
+                aria-label="Collapse and mark Step ${stepNum} as done"
+                title="Collapse Step ${stepNum} when done"
+              >
+                <span class="mr-flow-table__colbtn-label">Step ${stepNum}</span>
+                <span class="mr-flow-table__colbtn-num" aria-hidden="true">${stepNum}</span>
+                <span class="mr-flow-table__colbtn-icon" aria-hidden="true">✓</span>
+              </button>
+            </th>`;
+        }).join("")}
+      </tr>`
+      : "";
 
   // Track which (row, col) coordinates are already covered by a rowspan
   const covered: boolean[][] = Array.from({ length: rowCount }, () =>
@@ -161,17 +196,17 @@ export function renderFlowTableGridHtml(matrix: FlowTableMatrix, scale = 1): str
             ? `<small>${esc(act.detail)}</small>`
             : "";
           actionCellsHtml.push(
-            `<td class="mr-flow-table__action"${rowspanAttr} tabindex="0" role="button" aria-pressed="false" data-flow-action="${esc(
+            `<td class="mr-flow-table__action"${rowspanAttr} tabindex="0" role="button" aria-pressed="false" data-flow-col="${colIndex}" data-flow-action="${esc(
               act.id,
-            )}" data-start-row="${act.startRow}" data-end-row="${act.endRow}"><strong>${esc(
+            )}" data-start-row="${act.startRow}" data-end-row="${act.endRow}"><div class="mr-flow-table__action-inner"><strong>${esc(
               act.verb,
-            )}</strong>${detailHtml}</td>`,
+            )}</strong>${detailHtml}</div></td>`,
           );
         } else {
           const spacerSpan = spacerSpanMap.get(key) ?? 1;
           const rowspanAttr = spacerSpan > 1 ? ` rowspan="${spacerSpan}"` : "";
           actionCellsHtml.push(
-            `<td class="mr-flow-table__spacer"${rowspanAttr} aria-hidden="true"></td>`,
+            `<td class="mr-flow-table__spacer"${rowspanAttr} data-flow-col="${colIndex}" aria-hidden="true"></td>`,
           );
         }
       }
@@ -202,7 +237,8 @@ export function renderFlowTableGridHtml(matrix: FlowTableMatrix, scale = 1): str
 
   return `
     <table class="mr-flow-table" aria-label="Step-by-step ingredient flow table">
-      <thead>${prepRowsHtml}</thead>
+      <colgroup>${colgroupHtml}</colgroup>
+      <thead>${prepRowsHtml}${colHeadRowHtml}</thead>
       <tbody>${bodyRowsHtml}</tbody>
     </table>
   `;
@@ -244,15 +280,63 @@ export function renderRecipeFlowCard(
           <button class="mr-btn mr-btn--soft mr-btn--sm" type="button" data-flow-print>Print Table</button>
         </div>
       </div>
-      <div class="mr-flow-wrap" data-flow-table-mount>
+      <div class="mr-flow-card__colbar" data-flow-colbar hidden>
+        <span class="mr-flow-card__colstatus" data-flow-colstatus aria-live="polite"></span>
+        <button class="mr-flow-card__colreset" type="button" data-flow-colreset>Reset Steps</button>
+      </div>
+      <div class="mr-flow-wrap mr-flow-wrap--responsive" data-flow-table-mount>
         ${renderFlowTableGridHtml(matrix, 1)}
       </div>
       <div class="mr-flow-card__hint">
-        <span><strong>How to read:</strong> Ingredients on the left flow directly into the vertical action columns on the right.</span>
-        <span>Tip: Click any ingredient to check it off, or click a step cell to highlight its rows.</span>
+        <span><strong>How to read:</strong> Ingredients on the left flow directly into the vertical step columns on the right.</span>
+        <span>Tip: Tap any step header to collapse/open it as you cook, or tap a step cell to highlight it.</span>
       </div>
     </div>
   `;
+}
+
+interface ColumnLayoutMetrics {
+  readonly maxOpen: number;
+  readonly collapsedW: number;
+  readonly minIngW: number;
+  readonly minOpenW: number;
+}
+
+function computeColumnMetrics(
+  containerWidth: number,
+  totalCols: number,
+): ColumnLayoutMetrics {
+  if (totalCols <= 0 || containerWidth <= 0) {
+    return { maxOpen: totalCols, collapsedW: 36, minIngW: 220, minOpenW: 110 };
+  }
+
+  const isNarrow = containerWidth < 480;
+  const isMedium = containerWidth >= 480 && containerWidth < 720;
+
+  const minIngW = isNarrow ? 148 : isMedium ? 190 : 230;
+  const minOpenW = isNarrow ? 92 : isMedium ? 104 : 112;
+  const baseCollapsedW = isNarrow ? 28 : isMedium ? 32 : 36;
+
+  let maxOpen = 1;
+  for (let k = totalCols; k >= 1; k--) {
+    const collapsedCount = totalCols - k;
+    const cW =
+      collapsedCount > 0
+        ? Math.max(
+            20,
+            Math.min(
+              baseCollapsedW,
+              Math.floor((containerWidth * 0.4) / collapsedCount),
+            ),
+          )
+        : baseCollapsedW;
+    if (minIngW + k * minOpenW + collapsedCount * cW <= containerWidth) {
+      maxOpen = k;
+      break;
+    }
+  }
+
+  return { maxOpen, collapsedW: baseCollapsedW, minIngW, minOpenW };
 }
 
 export function mountRecipeFlowCard(
@@ -269,13 +353,271 @@ export function mountRecipeFlowCard(
   const scaleInput = root.querySelector<HTMLInputElement>("[data-flow-scale-input]");
   const scaleCustomWrap = scaleInput?.closest<HTMLElement>(".mr-flow-card__scale-custom");
   const printBtn = root.querySelector<HTMLButtonElement>("[data-flow-print]");
+  const colBar = root.querySelector<HTMLElement>("[data-flow-colbar]");
+  const colStatus = root.querySelector<HTMLElement>("[data-flow-colstatus]");
+  const colResetBtn = root.querySelector<HTMLButtonElement>("[data-flow-colreset]");
+
   let currentScale = 1;
+  const colCount = Math.max(0, matrix.columnCount);
+  const openCols = new Set<number>();
+  const completedCols = new Set<number>();
+  const checkedRows = new Set<number>();
+  const highlightedActions = new Set<string>();
+  let maxOpenCols = colCount;
+  let lastOpenedCol: number | null = null;
+  let hasInitializedLayout = false;
+
+  const getWrapWidth = (): number => {
+    const rectWidth = tableMount?.getBoundingClientRect().width ?? 0;
+    return rectWidth > 0 ? rectWidth : window.innerWidth;
+  };
+
+  const syncColumnDom = (containerWidth: number): void => {
+    if (!tableMount || colCount <= 0) return;
+
+    const metrics = computeColumnMetrics(containerWidth, colCount);
+    const openCount = openCols.size;
+    const collapsedCount = colCount - openCount;
+
+    const cW =
+      collapsedCount > 0
+        ? Math.max(
+            20,
+            Math.min(
+              metrics.collapsedW,
+              Math.floor((containerWidth * 0.4) / collapsedCount),
+            ),
+          )
+        : metrics.collapsedW;
+
+    const rem = Math.max(120, containerWidth - collapsedCount * cW);
+    let ingW: number;
+    let openW = 0;
+
+    if (openCount === 0) {
+      ingW = rem;
+    } else {
+      const targetIngShare =
+        openCount === 1
+          ? 0.56
+          : openCount === 2
+            ? 0.46
+            : openCount === 3
+              ? 0.42
+              : 0.4;
+      ingW = Math.round(rem * targetIngShare);
+      const minIng = Math.min(metrics.minIngW, rem * 0.56);
+      const maxIng = Math.max(
+        minIng,
+        rem - openCount * Math.min(metrics.minOpenW, (rem * 0.5) / openCount),
+      );
+      ingW = Math.max(minIng, Math.min(maxIng, ingW));
+      openW = (rem - ingW) / openCount;
+    }
+
+    const totalW = Math.max(1, containerWidth);
+    const ingCol = tableMount.querySelector<HTMLElement>('[data-flow-colgroup="ing"]');
+    if (ingCol) {
+      ingCol.style.width = `${((ingW / totalW) * 100).toFixed(3)}%`;
+    }
+
+    for (let c = 0; c < colCount; c++) {
+      const isOpen = openCols.has(c);
+      const isCompleted = completedCols.has(c);
+      const stepNum = c + 1;
+
+      const colEl = tableMount.querySelector<HTMLElement>(`[data-flow-colgroup="${c}"]`);
+      if (colEl) {
+        const w = isOpen ? openW : cW;
+        colEl.style.width = `${((w / totalW) * 100).toFixed(3)}%`;
+      }
+
+      const th = tableMount.querySelector<HTMLElement>(`th[data-flow-col="${c}"]`);
+      if (th) {
+        th.classList.toggle("is-collapsed", !isOpen);
+        th.classList.toggle("is-completed", !isOpen && isCompleted);
+      }
+
+      const btn = tableMount.querySelector<HTMLButtonElement>(`[data-flow-col-toggle="${c}"]`);
+      if (btn) {
+        btn.setAttribute("aria-expanded", String(isOpen));
+        btn.setAttribute(
+          "aria-label",
+          isOpen
+            ? `Collapse and mark Step ${stepNum} as done`
+            : isCompleted
+              ? `Step ${stepNum} completed. Expand column`
+              : `Expand Step ${stepNum} column`,
+        );
+        btn.title = isOpen
+          ? `Collapse Step ${stepNum} when done`
+          : isCompleted
+            ? `Step ${stepNum} completed — tap to reopen`
+            : `Tap to open Step ${stepNum}`;
+        const iconEl = btn.querySelector<HTMLElement>(".mr-flow-table__colbtn-icon");
+        if (iconEl) {
+          iconEl.textContent = isOpen ? "✓" : isCompleted ? "✓" : "▸";
+        }
+      }
+
+      const cells = tableMount.querySelectorAll<HTMLElement>(`td[data-flow-col="${c}"]`);
+      cells.forEach((cell) => {
+        cell.classList.toggle("is-collapsed", !isOpen);
+        cell.classList.toggle("is-completed", !isOpen && isCompleted);
+        if (!isOpen) {
+          cell.title = isCompleted
+            ? `Step ${stepNum} completed — tap to reopen`
+            : `Tap to open Step ${stepNum}`;
+        } else {
+          cell.removeAttribute("title");
+        }
+      });
+    }
+
+    if (colBar && colStatus && colResetBtn) {
+      const showBar = openCount < colCount || completedCols.size > 0;
+      colBar.hidden = !showBar;
+      if (showBar) {
+        if (completedCols.size === colCount) {
+          colStatus.textContent = `All ${colCount} steps completed`;
+        } else if (completedCols.size > 0) {
+          colStatus.textContent = `Showing ${openCount} of ${colCount} steps · ${completedCols.size} done`;
+        } else {
+          colStatus.textContent = `Showing ${openCount} of ${colCount} steps · Tap a step header to open or collapse`;
+        }
+        colResetBtn.textContent = maxOpenCols >= colCount ? "Expand All" : "Reset Steps";
+      }
+    }
+  };
+
+  const openColumn = (colIdx: number): void => {
+    if (colIdx < 0 || colIdx >= colCount) return;
+    completedCols.delete(colIdx);
+    if (openCols.has(colIdx)) {
+      syncColumnDom(getWrapWidth());
+      return;
+    }
+
+    let openedLater = true;
+    if (openCols.size > 0) {
+      const existing = Array.from(openCols).sort((a, b) => a - b);
+      const minOpen = existing[0]!;
+      const maxOpen = existing[existing.length - 1]!;
+      if (colIdx > maxOpen) {
+        openedLater = true;
+      } else if (colIdx < minOpen) {
+        openedLater = false;
+      } else {
+        openedLater = lastOpenedCol !== null ? colIdx > lastOpenedCol : true;
+      }
+    }
+
+    openCols.add(colIdx);
+
+    while (openCols.size > maxOpenCols) {
+      const candidates = Array.from(openCols)
+        .filter((c) => c !== colIdx)
+        .sort((a, b) => a - b);
+      if (candidates.length === 0) break;
+      const victim = openedLater ? candidates[0]! : candidates[candidates.length - 1]!;
+      openCols.delete(victim);
+    }
+
+    lastOpenedCol = colIdx;
+    syncColumnDom(getWrapWidth());
+  };
+
+  const collapseColumn = (colIdx: number): void => {
+    if (colIdx < 0 || colIdx >= colCount) return;
+    openCols.delete(colIdx);
+    completedCols.add(colIdx);
+
+    // Keep the most possible open columns active when a step is completed on constrained screens
+    if (openCols.size < maxOpenCols) {
+      for (let c = colIdx + 1; c < colCount && openCols.size < maxOpenCols; c++) {
+        if (!openCols.has(c) && !completedCols.has(c)) {
+          openCols.add(c);
+          lastOpenedCol = c;
+        }
+      }
+      for (let c = colIdx - 1; c >= 0 && openCols.size < maxOpenCols; c--) {
+        if (!openCols.has(c) && !completedCols.has(c)) {
+          openCols.add(c);
+          lastOpenedCol = c;
+        }
+      }
+    }
+
+    syncColumnDom(getWrapWidth());
+  };
+
+  const resetColumns = (): void => {
+    completedCols.clear();
+    openCols.clear();
+    const initialCount = Math.min(colCount, maxOpenCols);
+    for (let c = 0; c < initialCount; c++) {
+      openCols.add(c);
+    }
+    lastOpenedCol = initialCount > 0 ? initialCount - 1 : null;
+    syncColumnDom(getWrapWidth());
+  };
+
+  const applyBudgetOnResize = (containerWidth: number): void => {
+    if (colCount <= 0 || containerWidth <= 0) return;
+    const { maxOpen } = computeColumnMetrics(containerWidth, colCount);
+    const prevMax = maxOpenCols;
+    maxOpenCols = maxOpen;
+
+    if (!hasInitializedLayout) {
+      hasInitializedLayout = true;
+      openCols.clear();
+      const initialCount = Math.min(colCount, maxOpenCols);
+      for (let c = 0; c < initialCount; c++) {
+        openCols.add(c);
+      }
+      lastOpenedCol = initialCount > 0 ? initialCount - 1 : null;
+    } else if (openCols.size > maxOpenCols) {
+      const anchor = lastOpenedCol ?? 0;
+      const keep = Array.from(openCols)
+        .sort((a, b) => {
+          const distDiff = Math.abs(a - anchor) - Math.abs(b - anchor);
+          if (distDiff !== 0) return distDiff;
+          return anchor === 0 ? a - b : b - a;
+        })
+        .slice(0, maxOpenCols);
+      openCols.clear();
+      keep.forEach((c) => openCols.add(c));
+    } else if (maxOpenCols > prevMax && openCols.size < maxOpenCols) {
+      const existing = Array.from(openCols).sort((a, b) => a - b);
+      const startAfter = existing.length > 0 ? existing[existing.length - 1]! + 1 : 0;
+      for (let c = startAfter; c < colCount && openCols.size < maxOpenCols; c++) {
+        if (!openCols.has(c) && !completedCols.has(c)) {
+          openCols.add(c);
+        }
+      }
+      for (let c = 0; c < startAfter && openCols.size < maxOpenCols; c++) {
+        if (!openCols.has(c) && !completedCols.has(c)) {
+          openCols.add(c);
+        }
+      }
+    }
+
+    syncColumnDom(containerWidth);
+  };
 
   const bindInteractiveCells = (): void => {
     if (!tableMount) return;
+
     const checks = tableMount.querySelectorAll<HTMLInputElement>("[data-flow-check]");
     checks.forEach((chk) => {
+      const rowIdx = Number(chk.dataset.flowCheck ?? "-1");
+      if (checkedRows.has(rowIdx)) {
+        chk.checked = true;
+        chk.closest<HTMLElement>("[data-flow-ing-cell]")?.classList.add("mr-flow-table__ing--checked");
+      }
       chk.addEventListener("change", () => {
+        if (chk.checked) checkedRows.add(rowIdx);
+        else checkedRows.delete(rowIdx);
         const cell = chk.closest<HTMLElement>("[data-flow-ing-cell]");
         cell?.classList.toggle("mr-flow-table__ing--checked", chk.checked);
       });
@@ -306,24 +648,78 @@ export function mountRecipeFlowCard(
       });
     });
 
+    const colToggleBtns = tableMount.querySelectorAll<HTMLButtonElement>("[data-flow-col-toggle]");
+    colToggleBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const colIdx = Number(btn.dataset.flowColToggle ?? "-1");
+        if (openCols.has(colIdx)) {
+          collapseColumn(colIdx);
+        } else {
+          openColumn(colIdx);
+        }
+      });
+    });
+
     const actions = tableMount.querySelectorAll<HTMLElement>("[data-flow-action]");
-    const toggleAction = (cell: HTMLElement): void => {
+    const handleActionInteract = (cell: HTMLElement): void => {
+      const colIdx = Number(cell.dataset.flowCol ?? "-1");
+      if (!openCols.has(colIdx)) {
+        openColumn(colIdx);
+        return;
+      }
+      const actId = cell.dataset.flowAction ?? "";
       const nextState = cell.getAttribute("aria-pressed") !== "true";
       cell.setAttribute("aria-pressed", String(nextState));
       cell.classList.toggle("mr-flow-table__action--highlight", nextState);
+      if (nextState) highlightedActions.add(actId);
+      else highlightedActions.delete(actId);
     };
     actions.forEach((cell) => {
-      cell.addEventListener("click", () => toggleAction(cell));
+      const actId = cell.dataset.flowAction ?? "";
+      if (highlightedActions.has(actId)) {
+        cell.setAttribute("aria-pressed", "true");
+        cell.classList.add("mr-flow-table__action--highlight");
+      }
+      cell.addEventListener("click", () => handleActionInteract(cell));
       cell.addEventListener("keydown", (e: KeyboardEvent) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          toggleAction(cell);
+          handleActionInteract(cell);
+        }
+      });
+    });
+
+    const spacers = tableMount.querySelectorAll<HTMLElement>(".mr-flow-table__spacer[data-flow-col]");
+    spacers.forEach((cell) => {
+      cell.addEventListener("click", () => {
+        const colIdx = Number(cell.dataset.flowCol ?? "-1");
+        if (!openCols.has(colIdx)) {
+          openColumn(colIdx);
         }
       });
     });
   };
 
+  colResetBtn?.addEventListener("click", () => {
+    resetColumns();
+  });
+
   bindInteractiveCells();
+  applyBudgetOnResize(getWrapWidth());
+
+  if (tableMount && typeof ResizeObserver !== "undefined") {
+    let lastMeasuredWidth = Math.round(getWrapWidth());
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const nextWidth = Math.round(entry.contentRect.width);
+      if (nextWidth > 0 && Math.abs(nextWidth - lastMeasuredWidth) >= 2) {
+        lastMeasuredWidth = nextWidth;
+        applyBudgetOnResize(nextWidth);
+      }
+    });
+    ro.observe(tableMount);
+  }
 
   const applyScale = (rawScale: number, notify: boolean, syncInputValue: boolean): void => {
     if (!Number.isFinite(rawScale) || rawScale <= 0) return;
@@ -343,6 +739,7 @@ export function mountRecipeFlowCard(
     if (tableMount) {
       tableMount.innerHTML = renderFlowTableGridHtml(matrix, clamped);
       bindInteractiveCells();
+      syncColumnDom(getWrapWidth());
     }
     onScaleChange?.(clamped);
     if (notify) {
