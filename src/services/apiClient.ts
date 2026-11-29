@@ -260,6 +260,7 @@ export async function deleteCustomRecipe(slug: string): Promise<ApiResult> {
 export async function optimizeRecipeWithAi(
   recipe: RecipeItem,
   autoSave = false,
+  userHint?: string,
 ): Promise<{
   readonly ok: boolean;
   readonly message: string;
@@ -270,7 +271,7 @@ export async function optimizeRecipeWithAi(
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ recipe, autoSave }),
+      body: JSON.stringify({ recipe, autoSave, userHint: userHint?.trim() || undefined }),
     });
     const data = (await res.json()) as {
       ok?: boolean;

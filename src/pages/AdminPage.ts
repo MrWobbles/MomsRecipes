@@ -267,14 +267,24 @@ function renderStudioDashboardHtml(email: string): string {
 
             <!-- INTERACTIVE FLOW-TABLE CARD EDITOR -->
             <div class="mr-builder-section" style="margin-top: 1.5rem;">
-              <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.85rem; padding: 0.85rem 1rem; border-radius: var(--radius-md); background-color: #eef7ea; border: 1.5px solid var(--color-border-flow);">
+              <div style="display: grid; gap: 0.65rem; margin-bottom: 0.85rem; padding: 0.9rem 1rem; border-radius: var(--radius-md); background-color: #eef7ea; border: 1.5px solid var(--color-border-flow);">
                 <div style="font-size: var(--text-xs); color: var(--color-text-primary);">
-                  <strong style="font-family: var(--font-heading); color: var(--color-text-sage);">✨ AI Layout Assistant:</strong>
-                  Splits ingredients cleanly (1 grocery item per row for Walmart Cart) &amp; organizes instructions into logical left-to-right columns.
+                  <strong style="font-family: var(--font-heading); color: var(--color-text-sage);">✨ AI Flow-Table Assistant:</strong>
+                  Uses Cooking For Engineers rules to put 1 clean grocery ingredient per row on the left and organize parallel/merged steps left-to-right.
                 </div>
-                <button class="mr-btn mr-btn--ink mr-btn--sm" type="button" id="builder-ai-optimize-btn">
-                  ✨ AI Clean &amp; Organize Layout
-                </button>
+                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+                  <label class="mr-sr-only" for="builder-ai-hint">Optional AI layout instructions</label>
+                  <input
+                    class="mr-input"
+                    id="builder-ai-hint"
+                    type="text"
+                    placeholder="Optional note for AI (e.g. keep frosting separate until last step, split sauce & pasta)..."
+                    style="flex: 1 1 16rem; min-height: 2.35rem; background-color: var(--color-surface-default); font-size: var(--text-xs);"
+                  />
+                  <button class="mr-btn mr-btn--ink mr-btn--sm" type="button" id="builder-ai-optimize-btn">
+                    ✨ AI Clean &amp; Organize Layout
+                  </button>
+                </div>
               </div>
               <div id="builder-visual-canvas"></div>
             </div>
@@ -1310,12 +1320,13 @@ export async function mountAdminPage(): Promise<void> {
 
   // Builder "✨ AI Clean & Organize Layout" button
   const builderAiBtn = document.getElementById("builder-ai-optimize-btn") as HTMLButtonElement | null;
+  const builderAiHint = document.getElementById("builder-ai-hint") as HTMLInputElement | null;
   builderAiBtn?.addEventListener("click", async () => {
     builderAiBtn.disabled = true;
     builderAiBtn.textContent = "✨ Organizing with AI…";
     showToast("AI is reviewing your ingredients and reorganizing the flow table…");
     const draft = collectCurrentBuilderRecipe();
-    const res = await optimizeRecipeWithAi(draft, false);
+    const res = await optimizeRecipeWithAi(draft, false, builderAiHint?.value);
     builderAiBtn.disabled = false;
     builderAiBtn.textContent = "✨ AI Clean & Organize Layout";
     showToast(res.message);

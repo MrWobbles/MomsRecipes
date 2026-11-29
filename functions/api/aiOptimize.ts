@@ -15,6 +15,7 @@ const CUSTOM_RECIPES_KV_KEY = "recipes:custom:v1";
 interface AiOptimizeRequestBody {
   readonly recipe?: RecipeItem;
   readonly autoSave?: boolean;
+  readonly userHint?: string;
 }
 
 interface AiRawFlowResponse {
@@ -166,36 +167,61 @@ function sanitizeAiFlowTable(
   };
 }
 
-function buildAiMessages(recipe: RecipeItem): Array<{ role: string; content: string }> {
-  const systemPrompt = `You are a culinary editor specializing in Cooking For Engineers horizontal flow-table recipe cards.
-Your job is to clean up and reorganize a recipe into a crystal-clear, easy-to-cook, easy-to-shop flow table.
+function buildAiMessages(
+  recipe: RecipeItem,
+  userHint?: string,
+): Array<{ role: string; content: string }> {
+  const systemPrompt = `You are a culinary editor specializing in Michael Chu's "Cooking For Engineers" horizontal flow-table recipe cards.
+Your job is to transform messy or imported recipes into a crystal-clear, genuinely visual, easy-to-cook, easy-to-shop flow table.
+
+HOW A COOKING FOR ENGINEERS FLOW TABLE WORKS:
+- Top rows ("prepBanners"): Full-width preparation banners for oven preheating, pan lining/greasing, or equipment prep.
+- Left column ("ingredients"): ONLY real, shoppable grocery ingredients — one ingredient per row, ordered from top to bottom in the order they are grouped and combined.
+- Right columns ("actions"): Vertical row-spanning cells moving LEFT-TO-RIGHT in chronological order (columnIndex 0, 1, 2, ... up to 6 columns).
+  * Think of it like a tournament bracket turned sideways!
+  * Independent sub-mixtures happen in PARALLEL in the SAME column on NON-OVERLAPPING contiguous row blocks!
+    Example: In Column 0, "cream" spans Rows 0–2 (butter, sugar, eggs) while "whisk dry" spans Rows 3–5 (flour, baking powder, salt) in the SAME Column 0!
+  * Then in Column 1, "fold together" spans Rows 0–5 (merging the two sub-mixtures into one batter).
+  * Then in Column 2, "fold in" spans Rows 0–6 (adding Row 6: chocolate chips or blueberries to the batter).
+  * Then in Column 3, "bake" spans Rows 0–6 with detail "350°F (175°C)\\n25–30 min".
+  * For savory dishes with a sauce + pasta/meat, group meat/veg rows together (e.g. Rows 0–3), sauce rows together (Rows 4–6), pasta/rice (Row 7), cook them in parallel in Column 0–1, then merge them in Column 2 ("toss together") and finish in Column 3 ("garnish & serve").
 
 STRICT RULES:
-1. LEFT COLUMN ("ingredients") MUST CONTAIN ONLY REAL, SHOPPABLE INGREDIENTS — NEVER instructions, NEVER section headers (like "For the sauce:"), NEVER equipment.
-2. SPLIT combined ingredient lines (like "1 cup butter + 1 cup sugar" or "flour, baking soda, and salt") into SEPARATE rows so each row is ONE grocery item (this powers an Add-to-Cart button per ingredient!).
-3. ORDER ingredient rows from top to bottom in the exact order they are combined in the recipe, so right-side action steps can span contiguous rows (startRow..endRow) cleanly.
-4. For each ingredient row provide:
-   - "amountText": US measurement or count (e.g. "1 cup", "2 large", "1/2 tsp.")
-   - "metricText": metric weight/volume (e.g. "200 g", "120 mL") — estimate accurately if missing
-   - "item": clean ingredient name with brief prep only (e.g. "unsalted butter, softened", "all-purpose flour")
-5. Put oven preheating, pan greasing/lining, or marinating/prep setup into "prepBanners" (1 to 3 concise strings).
-6. RIGHT COLUMNS ("actions") flow LEFT-TO-RIGHT (columnIndex 0, 1, 2, ... up to 6 columns):
-   - Each action has 0-based "columnIndex", 0-based inclusive "startRow" and "endRow", a short bold "verb" (2-4 words max, e.g. "melt", "cream", "whisk dry", "fold in", "simmer", "bake"), and optional concise "detail" (temps, times, visual cues separated by \\n, e.g. "350°F (175°C)\\n25-30 min").
-   - Actions in the same columnIndex MUST NOT overlap rows.
-   - Early columns operate on subsets of rows (e.g. column 0 creams rows 0-1 while column 0 also whisks dry rows 3-5); later columns span across the combined rows (e.g. column 1 folds rows 0-5; final column bakes/serves rows 0..lastRow).
-   - Keep instructions logical, concise, and genuinely helpful to cook from.
+1. LEFT COLUMN ("ingredients") MUST CONTAIN ONLY SHOPPABLE GROCERY INGREDIENTS:
+   - NEVER put instructions, verbs, equipment, or section headers (like "For the frosting:" or "Topping:") as ingredient rows.
+   - ALWAYS SPLIT combined lines (like "1 cup butter + 1.5 cups sugar" or "flour, baking soda, and salt") into SEPARATE rows — 1 grocery item per row so each row's "+Cart" button adds one clean item to Walmart!
+   - Keep "item" clean and shoppable (e.g. "unsalted butter, softened", "all-purpose flour", "yellow onion, diced").
+   - Provide "amountText" (US volume/count, e.g. "1 cup", "2 large", "1/2 tsp.") and "metricText" (e.g. "200 g", "120 mL" — estimate accurately if missing).
+2. RIGHT COLUMNS ("actions"):
+   - Short bold "verb" (1–4 words max: "melt", "cream", "whisk dry", "sauté", "simmer", "fold in", "bake", "chill & serve").
+   - Concise "detail" with temps, times, or key cues separated by \\n (e.g. "350°F (175°C)\\n30–35 min" or "med heat\\n5 min until fragrant").
+   - 0-based "columnIndex", 0-based inclusive "startRow" and "endRow".
+   - Actions in the SAME columnIndex MUST NOT overlap in [startRow, endRow].
+   - Every ingredient row (0..N-1) MUST be included in at least one action cell, and the final column should bring the finished dish together.
 
-Return ONLY valid JSON matching this exact shape (no markdown, no explanation):
+GOLD-STANDARD EXAMPLE OUTPUT (Espresso Brownies):
 {
-  "prepBanners": ["Preheat oven to 350°F (175°C)", "Grease an 8x8-in pan"],
-  "beforeYouStart": "One concise helpful sentence before cooking.",
+  "prepBanners": ["Butter and flour an 8x8-in pan", "Preheat oven to 350°F (175°C)"],
+  "beforeYouStart": "Brew espresso ahead of time so it cools slightly before mixing.",
   "ingredients": [
-    { "amountText": "1/2 cup", "metricText": "115 g", "item": "unsalted butter" }
+    { "amountText": "1/2 cup", "metricText": "115 g", "item": "unsalted butter" },
+    { "amountText": "1 cup", "metricText": "200 g", "item": "granulated sugar" },
+    { "amountText": "1 tsp.", "metricText": "5 mL", "item": "vanilla extract" },
+    { "amountText": "2 large", "metricText": "100 g", "item": "eggs" },
+    { "amountText": "1/2 cup", "metricText": "65 g", "item": "all-purpose flour" },
+    { "amountText": "1/3 cup", "metricText": "30 g", "item": "unsweetened cocoa powder" },
+    { "amountText": "1/4 tsp.", "metricText": "1.5 g", "item": "salt" }
   ],
   "actions": [
-    { "columnIndex": 0, "startRow": 0, "endRow": 1, "verb": "cream", "detail": "2 min\\nfluffy" }
+    { "columnIndex": 0, "startRow": 0, "endRow": 0, "verb": "melt", "detail": "low heat" },
+    { "columnIndex": 0, "startRow": 4, "endRow": 6, "verb": "whisk dry", "detail": "separate bowl" },
+    { "columnIndex": 1, "startRow": 0, "endRow": 3, "verb": "whisk wet", "detail": "smooth & glossy" },
+    { "columnIndex": 2, "startRow": 0, "endRow": 6, "verb": "fold in", "detail": "until just combined" },
+    { "columnIndex": 3, "startRow": 0, "endRow": 6, "verb": "bake", "detail": "350°F (175°C)\\n28–32 min" }
   ]
-}`;
+}
+
+Return ONLY valid JSON matching that exact schema (no markdown fences, no commentary).`;
 
   const currentSnapshot = {
     title: recipe.title,
@@ -224,11 +250,16 @@ Return ONLY valid JSON matching this exact shape (no markdown, no explanation):
     })),
   };
 
+  const hintBlock =
+    userHint && userHint.trim().length > 0
+      ? `\n\nADDITIONAL ADMIN INSTRUCTIONS:\n${userHint.trim()}`
+      : "";
+
   return [
     { role: "system", content: systemPrompt },
     {
       role: "user",
-      content: `Optimize and reorganize this recipe into a clean Cooking For Engineers flow table:\n\n${JSON.stringify(currentSnapshot, null, 2)}`,
+      content: `Optimize and reorganize this recipe into a clean Cooking For Engineers flow table:${hintBlock}\n\n${JSON.stringify(currentSnapshot, null, 2)}`,
     },
   ];
 }
@@ -236,12 +267,13 @@ Return ONLY valid JSON matching this exact shape (no markdown, no explanation):
 async function runWorkersAiOptimize(
   recipe: RecipeItem,
   env: Env,
+  userHint?: string,
 ): Promise<{ rawText: string; modelUsed: string }> {
   if (!env.AI) {
     throw new Error("Cloudflare Workers AI binding (env.AI) is not configured.");
   }
 
-  const messages = buildAiMessages(recipe);
+  const messages = buildAiMessages(recipe, userHint);
   const models = [
     "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "@cf/meta/llama-3.1-8b-instruct-fast",
@@ -312,7 +344,7 @@ export async function handleAiOptimizeRecipe(
   const inputRecipe = parsedInput.data;
 
   try {
-    const { rawText } = await runWorkersAiOptimize(inputRecipe, env);
+    const { rawText } = await runWorkersAiOptimize(inputRecipe, env, body.userHint);
     const parsedJson = extractJsonObject(rawText);
     if (!parsedJson) {
       return jsonResponse(
