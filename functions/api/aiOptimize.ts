@@ -64,6 +64,7 @@ function sanitizeAiFlowTable(
 ): FlowTableMatrix | null {
   const rawIngs = Array.isArray(raw.ingredients) ? raw.ingredients : [];
   const ingredients: FlowIngredientRow[] = [];
+  const idToRowIndex = new Map<string, number>();
 
   for (let i = 0; i < rawIngs.length && ingredients.length < 30; i++) {
     const entry = rawIngs[i];
@@ -73,8 +74,20 @@ function sanitizeAiFlowTable(
     const amountText = String(obj.amountText ?? "").trim();
     const metricText = String(obj.metricText ?? "").trim();
     if (!item) continue;
+
+    const rowIdx = ingredients.length;
+    const cleanId = `ai-ing-${rowIdx + 1}`;
+    const rawId = String(obj.id ?? "").trim();
+    if (rawId) {
+      idToRowIndex.set(rawId.toLowerCase(), rowIdx);
+    }
+    idToRowIndex.set(cleanId, rowIdx);
+    idToRowIndex.set(String(rowIdx + 1), rowIdx);
+    idToRowIndex.set(`row-${rowIdx + 1}`, rowIdx);
+    idToRowIndex.set(item.toLowerCase(), rowIdx);
+
     ingredients.push({
-      id: `ai-ing-${ingredients.length + 1}`,
+      id: cleanId,
       amountText: amountText || "to taste",
       metricText: metricText || undefined,
       item,
@@ -93,9 +106,42 @@ function sanitizeAiFlowTable(
     const obj = entry as Record<string, unknown>;
     const verb = String(obj.verb ?? "").trim();
     if (!verb) continue;
+
     const col = Math.max(0, Math.min(11, Math.round(Number(obj.columnIndex) || 0)));
-    const sR = Math.max(0, Math.min(maxRow, Math.round(Number(obj.startRow) || 0)));
-    const eR = Math.max(sR, Math.min(maxRow, Math.round(Number(obj.endRow ?? sR))));
+
+    // Prefer deterministic ingredientIds / "all" over raw numeric indices to eliminate off-by-one errors
+    let sR: number | null = null;
+    let eR: number | null = null;
+
+    if (obj.ingredientIds === "all" || obj.allIngredients === true) {
+      sR = 0;
+      eR = maxRow;
+    } else if (Array.isArray(obj.ingredientIds) && obj.ingredientIds.length > 0) {
+      const matchedIndices: number[] = [];
+      for (const rawRef of obj.ingredientIds) {
+        const key = String(rawRef ?? "").trim().toLowerCase();
+        if (!key) continue;
+        if (key === "all") {
+          matchedIndices.push(0, maxRow);
+          continue;
+        }
+        const idx = idToRowIndex.get(key);
+        if (idx !== undefined) {
+          matchedIndices.push(idx);
+        }
+      }
+      if (matchedIndices.length > 0) {
+        sR = Math.min(...matchedIndices);
+        eR = Math.max(...matchedIndices);
+      }
+    }
+
+    // Fallback to startRow / endRow if ingredientIds wasn't provided or matched
+    if (sR === null || eR === null) {
+      sR = Math.max(0, Math.min(maxRow, Math.round(Number(obj.startRow) || 0)));
+      eR = Math.max(sR, Math.min(maxRow, Math.round(Number(obj.endRow ?? sR))));
+    }
+
     const detail = String(obj.detail ?? "").trim();
     candidateActions.push({
       id: `ai-act-${candidateActions.length + 1}`,
@@ -142,6 +188,27 @@ function sanitizeAiFlowTable(
     });
   }
 
+  // Safety invariant: ensure every ingredient row is covered by at least one action!
+  // If any trailing rows were orphaned (not covered by any action), extend the final column's last action to include them.
+  const coveredRows = new Set<number>();
+  for (const a of cleanActions) {
+    for (let r = a.startRow; r <= a.endRow; r++) coveredRows.add(r);
+  }
+  if (coveredRows.size < ingredients.length) {
+    const lastCol = Math.max(...cleanActions.map((a) => a.columnIndex));
+    const lastColActs = cleanActions.filter((a) => a.columnIndex === lastCol);
+    if (lastColActs.length === 1 && lastColActs[0]) {
+      const idxInClean = cleanActions.indexOf(lastColActs[0]);
+      if (idxInClean >= 0) {
+        cleanActions[idxInClean] = {
+          ...lastColActs[0],
+          startRow: 0,
+          endRow: maxRow,
+        };
+      }
+    }
+  }
+
   // Re-index columns to contiguous 0..N-1 with no empty column gaps
   const uniqueCols = Array.from(new Set(cleanActions.map((a) => a.columnIndex))).sort(
     (a, b) => a - b,
@@ -174,50 +241,54 @@ function buildAiMessages(
   const systemPrompt = `You are a culinary editor specializing in Michael Chu's "Cooking For Engineers" horizontal flow-table recipe cards.
 Your job is to transform messy or imported recipes into a crystal-clear, genuinely visual, easy-to-cook, easy-to-shop flow table.
 
-HOW A COOKING FOR ENGINEERS FLOW TABLE WORKS:
+HOW A COOKING FOR ENGINEERS FLOW TABLE WORKS (SIDEWAYS TOURNAMENT BRACKET):
 - Top rows ("prepBanners"): Full-width preparation banners for oven preheating, pan lining/greasing, or equipment prep.
-- Left column ("ingredients"): ONLY real, shoppable grocery ingredients — one ingredient per row, ordered from top to bottom in the order they are grouped and combined.
+- Left column ("ingredients"): ONLY real, shoppable grocery ingredients — one ingredient per row, with sequential IDs ("i1", "i2", "i3", ...), ordered top-to-bottom in the exact order they are grouped and combined.
 - Right columns ("actions"): Vertical row-spanning cells moving LEFT-TO-RIGHT in chronological order (columnIndex 0, 1, 2, ... up to 6 columns).
-  * Think of it like a tournament bracket turned sideways!
-  * Independent sub-mixtures happen in PARALLEL in the SAME column on NON-OVERLAPPING contiguous row blocks!
-    Example: In Column 0, "cream" spans Rows 0–2 (butter, sugar, eggs) while "whisk dry" spans Rows 3–5 (flour, baking powder, salt) in the SAME Column 0!
-  * Then in Column 1, "fold together" spans Rows 0–5 (merging the two sub-mixtures into one batter).
-  * Then in Column 2, "fold in" spans Rows 0–6 (adding Row 6: chocolate chips or blueberries to the batter).
-  * Then in Column 3, "bake" spans Rows 0–6 with detail "350°F (175°C)\\n25–30 min".
-  * For savory dishes with a sauce + pasta/meat, group meat/veg rows together (e.g. Rows 0–3), sauce rows together (Rows 4–6), pasta/rice (Row 7), cook them in parallel in Column 0–1, then merge them in Column 2 ("toss together") and finish in Column 3 ("garnish & serve").
+  * CRITICAL BRACKET RULE — CUMULATIVE MERGING:
+    - Column 0 handles initial sub-mixtures in PARALLEL on separate contiguous groups (e.g., "dissolve yeast" covers ["i1","i2","i3"] while "mix wet" covers ["i4","i5","i6","i7"] in the SAME Column 0).
+    - When a later step merges earlier mixtures or adds a new ingredient INTO an existing mixture, its "ingredientIds" MUST include ALL ingredients now in that bowl/pan!
+      Example: After Column 0 has ["i1","i2","i3"] (yeast) and ["i4","i5","i6","i7"] (wet), Column 1 "combine & beat in eggs" merges yeast + wet + eggs ("i8"), so its ingredientIds are ["i1","i2","i3","i4","i5","i6","i7","i8"].
+    - Then Column 2 "mix dough" adds flour ("i9") into that mixture, so it covers "all" (every ingredient i1..i9)!
+    - NEVER leave any ingredient (like flour!) out of the steps, and NEVER repeat identical full-recipe columns unless each column is a distinct stage (e.g. combine "let rise" and "shape & rise" cleanly so the table stays 4–5 crisp columns instead of 4 redundant full-height columns!).
 
 STRICT RULES:
 1. LEFT COLUMN ("ingredients") MUST CONTAIN ONLY SHOPPABLE GROCERY INGREDIENTS:
-   - NEVER put instructions, verbs, equipment, or section headers (like "For the frosting:" or "Topping:") as ingredient rows.
-   - ALWAYS SPLIT combined lines (like "1 cup butter + 1.5 cups sugar" or "flour, baking soda, and salt") into SEPARATE rows — 1 grocery item per row so each row's "+Cart" button adds one clean item to Walmart!
-   - Keep "item" clean and shoppable (e.g. "unsalted butter, softened", "all-purpose flour", "yellow onion, diced").
-   - Provide "amountText" (US volume/count, e.g. "1 cup", "2 large", "1/2 tsp.") and "metricText" (e.g. "200 g", "120 mL" — estimate accurately if missing).
+   - Assign sequential string IDs: "i1", "i2", "i3", ...
+   - NEVER put instructions, verbs, equipment, or section headers (like "For the frosting:") as ingredient rows.
+   - ALWAYS SPLIT combined lines (like "1 cup butter + 1.5 cups sugar") into SEPARATE rows — 1 grocery item per row so each row's "+Cart" button adds one clean item to Walmart!
+   - Provide "amountText" (US volume/count), "metricText" (e.g. "200 g", "120 mL"), and clean "item".
 2. RIGHT COLUMNS ("actions"):
-   - Short bold "verb" (1–4 words max: "melt", "cream", "whisk dry", "sauté", "simmer", "fold in", "bake", "chill & serve").
-   - Concise "detail" with temps, times, or key cues separated by \\n (e.g. "350°F (175°C)\\n30–35 min" or "med heat\\n5 min until fragrant").
-   - 0-based "columnIndex", 0-based inclusive "startRow" and "endRow".
-   - Actions in the SAME columnIndex MUST NOT overlap in [startRow, endRow].
-   - Every ingredient row (0..N-1) MUST be included in at least one action cell, and the final column should bring the finished dish together.
+   - For each action provide:
+     * "columnIndex": 0-based integer (0, 1, 2, ...)
+     * "ingredientIds": either an array of the EXACT contiguous ingredient IDs this step operates on (e.g. ["i1","i2","i3"]), OR the string "all" when the step operates on the entire combined recipe!
+     * "verb": short bold heading (1–4 words max: "dissolve yeast", "mix wet", "beat in eggs", "knead dough", "rise & shape", "bake")
+     * "detail": concise temps, times, or cues separated by \\n (e.g. "350°F (175°C)\\n15–18 min")
+   - Actions in the SAME columnIndex MUST NOT share any ingredientIds.
+   - Every single ingredient ("i1" through the last one) MUST be included in the flow!
 
-GOLD-STANDARD EXAMPLE OUTPUT (Espresso Brownies):
+GOLD-STANDARD EXAMPLE OUTPUT (Yeast Dinner Rolls):
 {
-  "prepBanners": ["Butter and flour an 8x8-in pan", "Preheat oven to 350°F (175°C)"],
-  "beforeYouStart": "Brew espresso ahead of time so it cools slightly before mixing.",
+  "prepBanners": ["Grease a baking sheet or 9x13-in pan", "Preheat oven to 350°F (175°C) before baking"],
+  "beforeYouStart": "Use warm water (105–110°F) so the yeast blooms without overheating.",
   "ingredients": [
-    { "amountText": "1/2 cup", "metricText": "115 g", "item": "unsalted butter" },
-    { "amountText": "1 cup", "metricText": "200 g", "item": "granulated sugar" },
-    { "amountText": "1 tsp.", "metricText": "5 mL", "item": "vanilla extract" },
-    { "amountText": "2 large", "metricText": "100 g", "item": "eggs" },
-    { "amountText": "1/2 cup", "metricText": "65 g", "item": "all-purpose flour" },
-    { "amountText": "1/3 cup", "metricText": "30 g", "item": "unsweetened cocoa powder" },
-    { "amountText": "1/4 tsp.", "metricText": "1.5 g", "item": "salt" }
+    { "id": "i1", "amountText": "1/2 cup", "metricText": "120 mL", "item": "warm water" },
+    { "id": "i2", "amountText": "2 pkg", "metricText": "14 g", "item": "active dry yeast" },
+    { "id": "i3", "amountText": "1 tsp.", "metricText": "4 g", "item": "granulated sugar" },
+    { "id": "i4", "amountText": "1/2 cup", "metricText": "115 g", "item": "unsalted butter, melted" },
+    { "id": "i5", "amountText": "3/4 cup", "metricText": "180 mL", "item": "milk" },
+    { "id": "i6", "amountText": "1/2 cup", "metricText": "100 g", "item": "granulated sugar" },
+    { "id": "i7", "amountText": "1 tsp.", "metricText": "6 g", "item": "salt" },
+    { "id": "i8", "amountText": "2 large", "metricText": "100 g", "item": "eggs" },
+    { "id": "i9", "amountText": "4 cups", "metricText": "500 g", "item": "all-purpose flour" }
   ],
   "actions": [
-    { "columnIndex": 0, "startRow": 0, "endRow": 0, "verb": "melt", "detail": "low heat" },
-    { "columnIndex": 0, "startRow": 4, "endRow": 6, "verb": "whisk dry", "detail": "separate bowl" },
-    { "columnIndex": 1, "startRow": 0, "endRow": 3, "verb": "whisk wet", "detail": "smooth & glossy" },
-    { "columnIndex": 2, "startRow": 0, "endRow": 6, "verb": "fold in", "detail": "until just combined" },
-    { "columnIndex": 3, "startRow": 0, "endRow": 6, "verb": "bake", "detail": "350°F (175°C)\\n28–32 min" }
+    { "columnIndex": 0, "ingredientIds": ["i1", "i2", "i3"], "verb": "bloom yeast", "detail": "5 min\\nuntil foamy" },
+    { "columnIndex": 0, "ingredientIds": ["i4", "i5", "i6", "i7"], "verb": "mix wet", "detail": "until sugar dissolves" },
+    { "columnIndex": 1, "ingredientIds": ["i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8"], "verb": "combine & beat", "detail": "stir yeast, wet & eggs" },
+    { "columnIndex": 2, "ingredientIds": "all", "verb": "mix dough", "detail": "add flour until dough\\npulls from bowl" },
+    { "columnIndex": 3, "ingredientIds": "all", "verb": "rise & shape", "detail": "rise 1 hr, shape rolls,\\nrise again until doubled" },
+    { "columnIndex": 4, "ingredientIds": "all", "verb": "bake", "detail": "350°F (175°C)\\n15–18 min" }
   ]
 }
 
