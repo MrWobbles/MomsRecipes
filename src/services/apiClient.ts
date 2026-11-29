@@ -257,14 +257,42 @@ export async function deleteCustomRecipe(slug: string): Promise<ApiResult> {
   return { ok: true, message: `Deleted "${slug}".` };
 }
 
+export interface AiUsageInfo {
+  readonly dateUtc: string;
+  readonly usedNeurons: number;
+  readonly freeLimit: number;
+  readonly hardStopLimit: number;
+  readonly warnThreshold: number;
+  readonly remainingNeurons: number;
+  readonly estimatedRecipesLeft: number;
+  readonly runsToday: number;
+  readonly status: "ok" | "warning" | "blocked";
+}
+
+export async function fetchAiUsageStatus(): Promise<AiUsageInfo | null> {
+  try {
+    const res = await fetch("/api/recipes/ai-usage", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; usage?: AiUsageInfo };
+    return data.ok && data.usage ? data.usage : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function optimizeRecipeWithAi(
   recipe: RecipeItem,
   autoSave = false,
   userHint?: string,
 ): Promise<{
   readonly ok: boolean;
+  readonly blocked?: boolean;
   readonly message: string;
   readonly recipe?: RecipeItem;
+  readonly usage?: AiUsageInfo;
 }> {
   try {
     const res = await fetch("/api/recipes/ai-optimize", {
@@ -275,15 +303,19 @@ export async function optimizeRecipeWithAi(
     });
     const data = (await res.json()) as {
       ok?: boolean;
+      blocked?: boolean;
       message?: string;
       recipe?: RecipeItem;
+      usage?: AiUsageInfo;
     };
     return {
       ok: Boolean(res.ok && data.ok && data.recipe),
+      blocked: Boolean(data.blocked || res.status === 429),
       message:
         data.message ??
         (res.ok ? "AI optimized the recipe layout!" : "AI optimization failed."),
       recipe: data.recipe,
+      usage: data.usage,
     };
   } catch {
     return {

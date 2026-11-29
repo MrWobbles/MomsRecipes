@@ -7,7 +7,12 @@ import {
   mountRecipeFlowCard,
   renderRecipeFlowCard,
 } from "../components/RecipeFlowTable.js";
-import { checkAdminSession, optimizeRecipeWithAi } from "../services/apiClient.js";
+import {
+  checkAdminSession,
+  fetchAiUsageStatus,
+  optimizeRecipeWithAi,
+  type AiUsageInfo,
+} from "../services/apiClient.js";
 import type { RecipeItem, SiteConfig } from "../types/recipe.js";
 import { getQueryParam } from "../utils/routing.js";
 import { addRecipeIngredientsToCart, loadCartCount } from "../utils/mealPlanStore.js";
@@ -179,6 +184,13 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
             >
               ✨ AI Optimize Layout
             </button>
+            <p
+              id="detail-ai-usage-note"
+              role="status"
+              aria-live="polite"
+              style="font-size: 0.74rem; text-align: center; margin-top: -0.35rem;"
+              hidden
+            ></p>
             <button class="mr-btn mr-btn--outline mr-btn--block" type="button" id="detail-save-btn" aria-pressed="false" data-slug="${esc(recipe.slug)}">
               ♡ Save to My Recipe Box
             </button>
@@ -299,15 +311,43 @@ export function mountRecipeDetailPage(config: SiteConfig): void {
       editBtn.hidden = false;
     }
     const aiBtn = document.getElementById("detail-ai-optimize-btn") as HTMLButtonElement | null;
+    const aiNote = document.getElementById("detail-ai-usage-note");
+    const paintDetailAiUsage = (usage: AiUsageInfo | null): void => {
+      if (!usage || !aiBtn) return;
+      const isBlocked = usage.status === "blocked";
+      const isWarn = usage.status === "warning";
+      aiBtn.disabled = isBlocked;
+      aiBtn.textContent = isBlocked ? "🛑 Daily Free AI Limit Reached" : "✨ AI Optimize Layout";
+      if (aiNote) {
+        aiNote.hidden = false;
+        aiNote.style.color = isBlocked
+          ? "#a32818"
+          : isWarn
+            ? "#8a5a00"
+            : "var(--color-text-secondary)";
+        aiNote.style.fontWeight = isBlocked || isWarn ? "700" : "500";
+        aiNote.textContent = isBlocked
+          ? `Hard stop (${usage.usedNeurons.toLocaleString()}/9,200 Neurons) · resets midnight UTC`
+          : isWarn
+            ? `⚠️ Low free quota: ~${usage.estimatedRecipesLeft} recipes left today`
+            : `Free AI quota: ~${usage.estimatedRecipesLeft} recipes left today`;
+      }
+    };
+
     if (aiBtn) {
       aiBtn.hidden = false;
+      void fetchAiUsageStatus().then(paintDetailAiUsage);
       aiBtn.addEventListener("click", async () => {
         aiBtn.disabled = true;
         aiBtn.textContent = "✨ Optimizing layout with AI…";
         showToast("Asking AI to clean up ingredients & reorganize flow-table columns…");
         const res = await optimizeRecipeWithAi(recipe, true);
-        aiBtn.disabled = false;
-        aiBtn.textContent = "✨ AI Optimize Layout";
+        if (res.usage) {
+          paintDetailAiUsage(res.usage);
+        } else {
+          aiBtn.disabled = false;
+          aiBtn.textContent = "✨ AI Optimize Layout";
+        }
         showToast(res.message);
         if (res.ok && res.recipe) {
           window.location.reload();

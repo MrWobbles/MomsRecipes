@@ -7,12 +7,14 @@ import {
   bulkImportRecipes,
   checkAdminSession,
   deleteCustomRecipe,
+  fetchAiUsageStatus,
   fetchAllRecipes,
   importRecipeFromWebsiteUrl,
   loginAdmin,
   logoutAdmin,
   optimizeRecipeWithAi,
   saveSingleRecipe,
+  type AiUsageInfo,
 } from "../services/apiClient.js";
 import type {
   FlowActionCell,
@@ -285,6 +287,7 @@ function renderStudioDashboardHtml(email: string): string {
                     ✨ AI Clean &amp; Organize Layout
                   </button>
                 </div>
+                <div id="builder-ai-usage-bar" role="status" aria-live="polite" style="font-size: var(--text-xs);"></div>
               </div>
               <div id="builder-visual-canvas"></div>
             </div>
@@ -1318,17 +1321,63 @@ export async function mountAdminPage(): Promise<void> {
     };
   };
 
-  // Builder "✨ AI Clean & Organize Layout" button
+  // Builder "✨ AI Clean & Organize Layout" button & Daily Free-Tier Usage Meter
   const builderAiBtn = document.getElementById("builder-ai-optimize-btn") as HTMLButtonElement | null;
   const builderAiHint = document.getElementById("builder-ai-hint") as HTMLInputElement | null;
+  const builderAiUsageBar = document.getElementById("builder-ai-usage-bar");
+
+  const paintAiUsage = (usage: AiUsageInfo | null): void => {
+    if (!usage) return;
+    const pct = Math.min(100, Math.round((usage.usedNeurons / usage.hardStopLimit) * 100));
+    const isBlocked = usage.status === "blocked";
+    const isWarn = usage.status === "warning";
+
+    if (builderAiUsageBar) {
+      const bg = isBlocked ? "#fdecea" : isWarn ? "#fff4db" : "rgba(255,255,255,0.75)";
+      const border = isBlocked ? "#c0392b" : isWarn ? "#d69e2e" : "var(--color-border-subtle)";
+      const textCol = isBlocked ? "#8f1d14" : isWarn ? "#7a5200" : "var(--color-text-secondary)";
+      const headline = isBlocked
+        ? `🛑 Daily free AI hard stop reached (${usage.usedNeurons.toLocaleString()} / ${usage.hardStopLimit.toLocaleString()} Neurons; free cap is 10,000) — blocked to prevent charges. Resets at midnight UTC.`
+        : isWarn
+          ? `⚠️ Approaching daily free AI limit: ~${usage.estimatedRecipesLeft} recipe${usage.estimatedRecipesLeft === 1 ? "" : "s"} left today (${usage.usedNeurons.toLocaleString()} / ${usage.hardStopLimit.toLocaleString()} Neurons before automatic hard stop).`
+          : `Free AI Quota Today: ~${usage.usedNeurons.toLocaleString()} / ${usage.hardStopLimit.toLocaleString()} Neurons (${pct}%) · ~${usage.estimatedRecipesLeft} recipes left before hard stop`;
+
+      builderAiUsageBar.innerHTML = `
+        <div style="padding: 0.45rem 0.7rem; border-radius: 8px; background-color: ${bg}; border: 1px solid ${border}; color: ${textCol}; font-weight: ${isBlocked || isWarn ? "700" : "600"};">
+          ${esc(headline)}
+        </div>
+      `;
+    }
+
+    if (builderAiBtn) {
+      builderAiBtn.disabled = isBlocked;
+      builderAiBtn.textContent = isBlocked
+        ? "🛑 Daily Free Limit Reached"
+        : "✨ AI Clean & Organize Layout";
+    }
+
+    document.querySelectorAll<HTMLButtonElement>("[data-ai-opt-slug]").forEach((btn) => {
+      btn.disabled = isBlocked;
+      if (isBlocked) {
+        btn.textContent = "🛑 Limit Reached";
+      }
+    });
+  };
+
+  void fetchAiUsageStatus().then(paintAiUsage);
+
   builderAiBtn?.addEventListener("click", async () => {
     builderAiBtn.disabled = true;
     builderAiBtn.textContent = "✨ Organizing with AI…";
     showToast("AI is reviewing your ingredients and reorganizing the flow table…");
     const draft = collectCurrentBuilderRecipe();
     const res = await optimizeRecipeWithAi(draft, false, builderAiHint?.value);
-    builderAiBtn.disabled = false;
-    builderAiBtn.textContent = "✨ AI Clean & Organize Layout";
+    if (res.usage) {
+      paintAiUsage(res.usage);
+    } else {
+      builderAiBtn.disabled = false;
+      builderAiBtn.textContent = "✨ AI Clean & Organize Layout";
+    }
     showToast(res.message);
     if (res.ok && res.recipe) {
       populateBuilderFromRecipe(res.recipe);

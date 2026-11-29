@@ -11,6 +11,132 @@ import type { Env } from "../_lib/types.js";
 import { loadCustomRecipesFromKv } from "./recipes.js";
 
 const CUSTOM_RECIPES_KV_KEY = "recipes:custom:v1";
+const DAILY_FREE_LIMIT = 10_000;
+const HARD_STOP_LIMIT = 9_200; // Hard stop 800 Neurons below 10,000 to guarantee $0.00 overage
+const WARN_THRESHOLD = 7_500; // Warn at 75% of free daily tier
+const AVG_NEURONS_PER_RECIPE = 200; // Conservative per-recipe estimate (~150 actual + buffer)
+
+export interface AiUsageStatus {
+  readonly dateUtc: string;
+  readonly usedNeurons: number;
+  readonly freeLimit: number;
+  readonly hardStopLimit: number;
+  readonly warnThreshold: number;
+  readonly remainingNeurons: number;
+  readonly estimatedRecipesLeft: number;
+  readonly runsToday: number;
+  readonly status: "ok" | "warning" | "blocked";
+}
+
+interface StoredDailyAiUsage {
+  usedNeurons: number;
+  runsToday: number;
+}
+
+function getTodayUtcDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getDailyUsageKvKey(dateUtc: string): string {
+  return `ai_neurons_daily_v1:${dateUtc}`;
+}
+
+function buildUsageStatus(dateUtc: string, stored: StoredDailyAiUsage): AiUsageStatus {
+  const used = Math.max(0, Math.round(stored.usedNeurons));
+  const remainingBeforeStop = Math.max(0, HARD_STOP_LIMIT - used);
+  const estimatedRecipesLeft = Math.floor(remainingBeforeStop / AVG_NEURONS_PER_RECIPE);
+  const status: "ok" | "warning" | "blocked" =
+    used >= HARD_STOP_LIMIT || estimatedRecipesLeft <= 0
+      ? "blocked"
+      : used >= WARN_THRESHOLD
+        ? "warning"
+        : "ok";
+
+  return {
+    dateUtc,
+    usedNeurons: used,
+    freeLimit: DAILY_FREE_LIMIT,
+    hardStopLimit: HARD_STOP_LIMIT,
+    warnThreshold: WARN_THRESHOLD,
+    remainingNeurons: remainingBeforeStop,
+    estimatedRecipesLeft,
+    runsToday: stored.runsToday,
+    status,
+  };
+}
+
+async function readDailyUsage(env: Env): Promise<{ dateUtc: string; stored: StoredDailyAiUsage }> {
+  const dateUtc = getTodayUtcDate();
+  const kv = getTenantsKv(env);
+  if (kv) {
+    try {
+      const raw = await kv.get(getDailyUsageKvKey(dateUtc));
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<StoredDailyAiUsage>;
+        return {
+          dateUtc,
+          stored: {
+            usedNeurons: Number(parsed.usedNeurons) || 0,
+            runsToday: Number(parsed.runsToday) || 0,
+          },
+        };
+      }
+    } catch {
+      // Ignore KV read error
+    }
+  }
+  return { dateUtc, stored: { usedNeurons: 0, runsToday: 0 } };
+}
+
+async function recordDailyUsage(
+  env: Env,
+  dateUtc: string,
+  prev: StoredDailyAiUsage,
+  addedNeurons: number,
+): Promise<AiUsageStatus> {
+  const next: StoredDailyAiUsage = {
+    usedNeurons: Math.round(prev.usedNeurons + addedNeurons),
+    runsToday: prev.runsToday + 1,
+  };
+  const kv = getTenantsKv(env);
+  if (kv) {
+    try {
+      await kv.put(getDailyUsageKvKey(dateUtc), JSON.stringify(next), {
+        expirationTtl: 60 * 60 * 48, // 48 hours
+      });
+    } catch {
+      // Ignore KV write error
+    }
+  }
+  return buildUsageStatus(dateUtc, next);
+}
+
+function estimateCallNeurons(inputChars: number, outputChars: number): number {
+  // ~4 chars/token; Llama 3.3 70B fp8-fast: 26,668 Neurons/M input + 204,805 Neurons/M output
+  // Apply a 1.15x safety margin so we never undercount vs Cloudflare's meter.
+  const inputTokens = Math.max(100, inputChars / 4);
+  const outputTokens = Math.max(100, outputChars / 4);
+  const rawNeurons = (inputTokens / 1_000_000) * 26_668 + (outputTokens / 1_000_000) * 204_805;
+  return Math.max(80, Math.round(rawNeurons * 1.15));
+}
+
+export async function handleAiUsageStatus(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  if (request.method !== "GET") {
+    return jsonResponse({ ok: false, message: "Method not allowed." }, 405);
+  }
+  const session = await requireAdminSession(request, env);
+  if (!session) {
+    return jsonResponse({ ok: false, message: "Admin sign-in required." }, 401);
+  }
+  const { dateUtc, stored } = await readDailyUsage(env);
+  return jsonResponse({
+    ok: true,
+    usage: buildUsageStatus(dateUtc, stored),
+  });
+}
 
 interface AiOptimizeRequestBody {
   readonly recipe?: RecipeItem;
@@ -349,12 +475,13 @@ async function runWorkersAiOptimize(
   recipe: RecipeItem,
   env: Env,
   userHint?: string,
-): Promise<{ rawText: string; modelUsed: string }> {
+): Promise<{ rawText: string; modelUsed: string; estimatedNeurons: number }> {
   if (!env.AI) {
     throw new Error("Cloudflare Workers AI binding (env.AI) is not configured.");
   }
 
   const messages = buildAiMessages(recipe, userHint);
+  const inputChars = messages.reduce((sum, m) => sum + m.content.length, 0);
   const models = [
     "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "@cf/meta/llama-3.1-8b-instruct-fast",
@@ -379,7 +506,11 @@ async function runWorkersAiOptimize(
       }
 
       if (text.trim().length > 10) {
-        return { rawText: text, modelUsed: model };
+        return {
+          rawText: text,
+          modelUsed: model,
+          estimatedNeurons: estimateCallNeurons(inputChars, text.length),
+        };
       }
     } catch (err) {
       lastError = err;
@@ -424,12 +555,36 @@ export async function handleAiOptimizeRecipe(
   }
   const inputRecipe = parsedInput.data;
 
+  // Enforce hard stop BEFORE invoking Cloudflare Workers AI so we never exceed 10,000 free Neurons/day
+  const { dateUtc, stored } = await readDailyUsage(env);
+  const preStatus = buildUsageStatus(dateUtc, stored);
+  if (preStatus.status === "blocked") {
+    return jsonResponse(
+      {
+        ok: false,
+        blocked: true,
+        usage: preStatus,
+        message: `Daily free AI hard stop reached (${preStatus.usedNeurons.toLocaleString()} / ${DAILY_FREE_LIMIT.toLocaleString()} free Neurons) to prevent any charges. Resets at midnight UTC.`,
+      },
+      429,
+    );
+  }
+
   try {
-    const { rawText } = await runWorkersAiOptimize(inputRecipe, env, body.userHint);
+    const { rawText, estimatedNeurons } = await runWorkersAiOptimize(
+      inputRecipe,
+      env,
+      body.userHint,
+    );
+    const updatedUsage = await recordDailyUsage(env, dateUtc, stored, estimatedNeurons);
     const parsedJson = extractJsonObject(rawText);
     if (!parsedJson) {
       return jsonResponse(
-        { ok: false, message: "AI returned an unreadable format — please try again." },
+        {
+          ok: false,
+          usage: updatedUsage,
+          message: "AI returned an unreadable format — please try again.",
+        },
         502,
       );
     }
@@ -437,7 +592,11 @@ export async function handleAiOptimizeRecipe(
     const optimizedMatrix = sanitizeAiFlowTable(parsedJson, inputRecipe.flowTable);
     if (!optimizedMatrix) {
       return jsonResponse(
-        { ok: false, message: "AI could not extract ingredients — please try again." },
+        {
+          ok: false,
+          usage: updatedUsage,
+          message: "AI could not extract ingredients — please try again.",
+        },
         502,
       );
     }
@@ -463,17 +622,27 @@ export async function handleAiOptimizeRecipe(
       }
     }
 
+    const quotaNote =
+      updatedUsage.status === "blocked"
+        ? " (Daily free AI hard stop now reached — resets at midnight UTC.)"
+        : updatedUsage.status === "warning"
+          ? ` (⚠️ Approaching free limit: ~${updatedUsage.estimatedRecipesLeft} recipes left today.)`
+          : "";
+
     return jsonResponse({
       ok: true,
-      message: body.autoSave
-        ? `AI optimized "${updatedRecipe.title}" (${optimizedMatrix.ingredients.length} clean ingredients, ${optimizedMatrix.columnCount} columns) and saved it!`
-        : `AI organized "${updatedRecipe.title}" into ${optimizedMatrix.ingredients.length} clean ingredients & ${optimizedMatrix.columnCount} columns — review and click Save!`,
+      usage: updatedUsage,
+      message:
+        (body.autoSave
+          ? `AI optimized "${updatedRecipe.title}" (${optimizedMatrix.ingredients.length} clean ingredients, ${optimizedMatrix.columnCount} columns) and saved it!`
+          : `AI organized "${updatedRecipe.title}" into ${optimizedMatrix.ingredients.length} clean ingredients & ${optimizedMatrix.columnCount} columns — review and click Save!`) +
+        quotaNote,
       recipe: updatedRecipe,
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : "Unknown AI error";
     return jsonResponse(
-      { ok: false, message: `AI optimization failed: ${detail}` },
+      { ok: false, usage: preStatus, message: `AI optimization failed: ${detail}` },
       502,
     );
   }
