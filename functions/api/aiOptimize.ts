@@ -11,7 +11,7 @@ import type { Env } from "../_lib/types.js";
 import { loadCustomRecipesFromKv } from "./recipes.js";
 
 const CUSTOM_RECIPES_KV_KEY = "recipes:custom:v1";
-const DAILY_FREE_LIMIT = 10_000;
+export const DAILY_FREE_LIMIT = 10_000;
 const HARD_STOP_LIMIT = 9_200; // Hard stop 800 Neurons below 10,000 to guarantee $0.00 overage
 const WARN_THRESHOLD = 7_500; // Warn at 75% of free daily tier
 const AVG_NEURONS_PER_RECIPE = 200; // Conservative per-recipe estimate (~150 actual + buffer)
@@ -28,7 +28,7 @@ export interface AiUsageStatus {
   readonly status: "ok" | "warning" | "blocked";
 }
 
-interface StoredDailyAiUsage {
+export interface StoredDailyAiUsage {
   usedNeurons: number;
   runsToday: number;
 }
@@ -41,7 +41,7 @@ function getDailyUsageKvKey(dateUtc: string): string {
   return `ai_neurons_daily_v1:${dateUtc}`;
 }
 
-function buildUsageStatus(dateUtc: string, stored: StoredDailyAiUsage): AiUsageStatus {
+export function buildUsageStatus(dateUtc: string, stored: StoredDailyAiUsage): AiUsageStatus {
   const used = Math.max(0, Math.round(stored.usedNeurons));
   const remainingBeforeStop = Math.max(0, HARD_STOP_LIMIT - used);
   const estimatedRecipesLeft = Math.floor(remainingBeforeStop / AVG_NEURONS_PER_RECIPE);
@@ -65,7 +65,7 @@ function buildUsageStatus(dateUtc: string, stored: StoredDailyAiUsage): AiUsageS
   };
 }
 
-async function readDailyUsage(env: Env): Promise<{ dateUtc: string; stored: StoredDailyAiUsage }> {
+export async function readDailyUsage(env: Env): Promise<{ dateUtc: string; stored: StoredDailyAiUsage }> {
   const dateUtc = getTodayUtcDate();
   const kv = getTenantsKv(env);
   if (kv) {
@@ -88,7 +88,7 @@ async function readDailyUsage(env: Env): Promise<{ dateUtc: string; stored: Stor
   return { dateUtc, stored: { usedNeurons: 0, runsToday: 0 } };
 }
 
-async function recordDailyUsage(
+export async function recordDailyUsage(
   env: Env,
   dateUtc: string,
   prev: StoredDailyAiUsage,
@@ -144,12 +144,21 @@ interface AiOptimizeRequestBody {
   readonly userHint?: string;
 }
 
-interface AiRawFlowResponse {
+export interface AiRawFlowResponse {
   readonly prepBanners?: unknown;
   readonly finishBanners?: unknown;
   readonly ingredients?: unknown;
   readonly actions?: unknown;
   readonly beforeYouStart?: unknown;
+  readonly title?: unknown;
+  readonly subtitle?: unknown;
+  readonly category?: unknown;
+  readonly difficulty?: unknown;
+  readonly servings?: unknown;
+  readonly prepMinutes?: unknown;
+  readonly cookMinutes?: unknown;
+  readonly highlights?: unknown;
+  readonly cookName?: unknown;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -162,7 +171,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function extractJsonObject(raw: string): AiRawFlowResponse | null {
+export function extractJsonObject(raw: string): AiRawFlowResponse | null {
   const cleaned = raw
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -185,7 +194,7 @@ function extractJsonObject(raw: string): AiRawFlowResponse | null {
   }
 }
 
-function stripMarkdown(input: string): string {
+export function stripMarkdown(input: string): string {
   return input
     .replace(/\*\*(.*?)\*\*/g, "$1")
     .replace(/__(.*?)__/g, "$1")
@@ -195,7 +204,7 @@ function stripMarkdown(input: string): string {
     .trim();
 }
 
-function sanitizeAiFlowTable(
+export function sanitizeAiFlowTable(
   raw: AiRawFlowResponse,
   fallback: FlowTableMatrix,
 ): FlowTableMatrix | null {

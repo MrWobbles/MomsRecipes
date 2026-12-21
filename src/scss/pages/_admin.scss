@@ -638,6 +638,104 @@
   border-color: #3a3a42;
 }
 
+.mr-photo-import {
+  padding: 1.15rem 1.35rem;
+  margin-bottom: 1.5rem;
+  border-radius: var(--radius-card);
+  background-color: #eef7ea;
+  border: 1.5px solid var(--color-border-flow);
+  display: grid;
+  gap: 0.85rem;
+
+  &__dropzone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 1.25rem 1rem;
+    border-radius: var(--radius-md);
+    border: 2px dashed var(--color-border-flow);
+    background-color: rgba(255, 255, 255, 0.78);
+    text-align: center;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+
+    &:hover,
+    &.is-dragover {
+      background-color: var(--color-surface-default);
+      border-color: var(--color-text-sage);
+    }
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  &__icon {
+    font-size: 1.75rem;
+    line-height: 1;
+  }
+
+  &__label {
+    display: grid;
+    gap: 0.15rem;
+    font-size: var(--text-sm);
+    color: var(--color-text-primary);
+
+    small {
+      font-size: var(--text-xs);
+      color: var(--color-text-secondary);
+    }
+  }
+
+  &__preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem;
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface-default);
+    border: 1.5px solid var(--color-border-subtle);
+
+    &[hidden] {
+      display: none;
+    }
+
+    img {
+      width: 6.5rem;
+      height: 6.5rem;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1.5px solid var(--color-border-flow);
+      flex: none;
+    }
+  }
+
+  &__preview-meta {
+    display: grid;
+    gap: 0.35rem;
+    justify-items: start;
+    font-size: var(--text-xs);
+    color: var(--color-text-secondary);
+
+    strong {
+      font-family: var(--font-heading);
+      font-size: var(--text-sm);
+      color: var(--color-text-primary);
+      word-break: break-word;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    align-items: center;
+  }
+}
+
 .mr-admin-list {
   display: grid;
   gap: 0.75rem;

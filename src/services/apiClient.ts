@@ -325,6 +325,53 @@ export async function optimizeRecipeWithAi(
   }
 }
 
+export async function importRecipeFromImage(
+  imageDataUrl: string,
+  autoSave: boolean,
+  userHint?: string,
+): Promise<{
+  readonly ok: boolean;
+  readonly blocked?: boolean;
+  readonly message: string;
+  readonly recipe?: RecipeItem;
+  readonly usage?: AiUsageInfo;
+}> {
+  try {
+    const res = await fetch("/api/recipes/import-image", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        imageDataUrl,
+        autoSave,
+        userHint: userHint?.trim() || undefined,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      blocked?: boolean;
+      message?: string;
+      recipe?: RecipeItem;
+      usage?: AiUsageInfo;
+    };
+    return {
+      ok: Boolean(res.ok && data.ok && data.recipe),
+      blocked: Boolean(data.blocked || res.status === 429),
+      message:
+        data.message ??
+        (res.ok ? "Scanned recipe from photo!" : "Could not read recipe from that photo."),
+      recipe: data.recipe,
+      usage: data.usage,
+    };
+  } catch {
+    return {
+      ok: false,
+      message:
+        "Recipe photo scanning requires the live Cloudflare Worker runtime (run via wrangler dev or on momsrecipebox.org).",
+    };
+  }
+}
+
 export async function importRecipeFromWebsiteUrl(
   url: string,
   autoSave: boolean,

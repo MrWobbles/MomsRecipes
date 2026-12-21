@@ -9,6 +9,7 @@ import {
   handleAiOptimizeRecipe,
   handleAiUsageStatus,
 } from "../functions/api/aiOptimize.js";
+import { handleImportRecipeFromImage } from "../functions/api/importImage.js";
 import { handleImportRecipeFromUrl } from "../functions/api/importUrl.js";
 import { handleRecipeNutrition } from "../functions/api/nutrition.js";
 import { handleWalmartSearch } from "../functions/api/walmart.js";
@@ -190,6 +191,12 @@ export default {
     if (pathname === "/api/recipes/import-url") {
       return applySecurityHeaders(
         await handleImportRecipeFromUrl(request, env),
+        true,
+      );
+    }
+    if (pathname === "/api/recipes/import-image") {
+      return applySecurityHeaders(
+        await handleImportRecipeFromImage(request, env),
         true,
       );
     }

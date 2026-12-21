@@ -9,6 +9,7 @@ import {
   deleteCustomRecipe,
   fetchAiUsageStatus,
   fetchAllRecipes,
+  importRecipeFromImage,
   importRecipeFromWebsiteUrl,
   loginAdmin,
   logoutAdmin,
@@ -227,6 +228,53 @@ function renderStudioDashboardHtml(email: string): string {
                 style="cursor: grab;"
               >➕ Save to Mom's Recipe Box</a>
             </div>
+          </div>
+
+          <!-- SCAN RECIPE PHOTO WITH AI -->
+          <div class="mr-photo-import" id="photo-import-card">
+            <div>
+              <p class="mr-note" style="font-size: 1.2rem;">Scan a Recipe Photo with AI</p>
+              <h2 style="font-size: var(--text-lg); margin-top: 0.15rem;">Upload or Snap a Photo of Any Recipe Card or Cookbook Page</h2>
+              <p style="font-size: var(--text-xs); color: var(--color-text-secondary);">
+                Works with handwritten index cards, cookbook pages, magazine clippings, or screenshots — AI reads the ingredients &amp; steps straight into a flow table.
+              </p>
+            </div>
+
+            <label class="mr-photo-import__dropzone" id="photo-dropzone" for="photo-import-input">
+              <input id="photo-import-input" type="file" accept="image/*" hidden />
+              <span class="mr-photo-import__icon" aria-hidden="true">📷</span>
+              <span class="mr-photo-import__label">
+                <strong>Tap to take a photo or choose an image</strong>
+                <small>Drag &amp; drop a file here, or paste a screenshot (Cmd/Ctrl+V) · JPG, PNG, WebP</small>
+              </span>
+            </label>
+
+            <div class="mr-photo-import__preview" id="photo-preview-wrap" hidden>
+              <img id="photo-preview-img" alt="Selected recipe photo preview" />
+              <div class="mr-photo-import__preview-meta">
+                <strong id="photo-preview-name">Recipe photo</strong>
+                <span id="photo-preview-info"></span>
+                <button class="mr-btn mr-btn--outline mr-btn--sm" type="button" id="photo-clear-btn">✕ Remove Photo</button>
+              </div>
+            </div>
+
+            <div class="mr-photo-import__actions">
+              <label class="mr-sr-only" for="photo-import-hint">Optional AI photo reading note</label>
+              <input
+                class="mr-input"
+                id="photo-import-hint"
+                type="text"
+                placeholder="Optional note for AI (e.g. handwritten card, only read top recipe, double-check baking temp)..."
+                style="flex: 1 1 16rem; background-color: var(--color-surface-default); font-size: var(--text-xs);"
+              />
+              <button class="mr-btn mr-btn--ink mr-btn--sm" type="button" id="photo-scan-builder-btn" disabled>
+                📷 Read Photo into Visual Builder
+              </button>
+              <button class="mr-btn mr-btn--primary mr-btn--sm" type="button" id="photo-scan-save-btn" disabled>
+                ✨ Scan Photo &amp; Save
+              </button>
+            </div>
+            <p class="mr-form-note" id="photo-import-status" role="status" aria-live="polite"></p>
           </div>
 
           <form id="single-recipe-form" novalidate>
@@ -1352,11 +1400,193 @@ export async function mountAdminPage(): Promise<void> {
   const builderAiHint = document.getElementById("builder-ai-hint") as HTMLInputElement | null;
   const builderAiUsageBar = document.getElementById("builder-ai-usage-bar");
 
+  // Recipe Photo Scanner controls
+  const photoDropzone = document.getElementById("photo-dropzone");
+  const photoInput = document.getElementById("photo-import-input") as HTMLInputElement | null;
+  const photoPreviewWrap = document.getElementById("photo-preview-wrap");
+  const photoPreviewImg = document.getElementById("photo-preview-img") as HTMLImageElement | null;
+  const photoPreviewName = document.getElementById("photo-preview-name");
+  const photoPreviewInfo = document.getElementById("photo-preview-info");
+  const photoClearBtn = document.getElementById("photo-clear-btn") as HTMLButtonElement | null;
+  const photoHintInput = document.getElementById("photo-import-hint") as HTMLInputElement | null;
+  const photoScanBuilderBtn = document.getElementById("photo-scan-builder-btn") as HTMLButtonElement | null;
+  const photoScanSaveBtn = document.getElementById("photo-scan-save-btn") as HTMLButtonElement | null;
+  const photoStatusEl = document.getElementById("photo-import-status");
+
+  let selectedPhotoDataUrl: string | null = null;
+  let aiQuotaBlocked = false;
+  let isScanningPhoto = false;
+
+  const syncPhotoScanButtons = (): void => {
+    const disabled = !selectedPhotoDataUrl || aiQuotaBlocked || isScanningPhoto;
+    if (photoScanBuilderBtn) {
+      photoScanBuilderBtn.disabled = disabled;
+      if (aiQuotaBlocked) {
+        photoScanBuilderBtn.textContent = "🛑 Daily Free Limit Reached";
+      } else if (!isScanningPhoto) {
+        photoScanBuilderBtn.textContent = "📷 Read Photo into Visual Builder";
+      }
+    }
+    if (photoScanSaveBtn) {
+      photoScanSaveBtn.disabled = disabled;
+      if (aiQuotaBlocked) {
+        photoScanSaveBtn.textContent = "🛑 Daily Free Limit Reached";
+      } else if (!isScanningPhoto) {
+        photoScanSaveBtn.textContent = "✨ Scan Photo & Save";
+      }
+    }
+  };
+
+  const prepareRecipePhotoDataUrl = (
+    file: File,
+  ): Promise<{ dataUrl: string; width: number; height: number; kb: number }> => {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1600;
+          let targetW = img.naturalWidth || img.width;
+          let targetH = img.naturalHeight || img.height;
+          if (targetW > maxDim || targetH > maxDim) {
+            if (targetW >= targetH) {
+              targetH = Math.max(1, Math.round((targetH / targetW) * maxDim));
+              targetW = maxDim;
+            } else {
+              targetW = Math.max(1, Math.round((targetW / targetH) * maxDim));
+              targetH = maxDim;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("Browser canvas is unavailable."));
+            return;
+          }
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+          const approxKb = Math.round((dataUrl.length * 3) / 4 / 1024);
+          resolve({ dataUrl, width: targetW, height: targetH, kb: approxKb });
+        } catch (err) {
+          reject(err);
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Could not decode that image file. Please try a JPG, PNG, or WebP photo."));
+      };
+      img.src = objectUrl;
+    });
+  };
+
+  const loadPhotoFile = async (file: File): Promise<void> => {
+    if (!file.type.startsWith("image/")) {
+      if (photoStatusEl) {
+        photoStatusEl.className = "mr-form-note mr-form-note--err";
+        photoStatusEl.textContent = "Please choose an image file (JPG, PNG, or WebP).";
+      }
+      return;
+    }
+    if (photoStatusEl) {
+      photoStatusEl.className = "mr-form-note";
+      photoStatusEl.textContent = "Preparing photo for AI vision…";
+    }
+    try {
+      const prepared = await prepareRecipePhotoDataUrl(file);
+      selectedPhotoDataUrl = prepared.dataUrl;
+      if (photoPreviewImg) photoPreviewImg.src = prepared.dataUrl;
+      if (photoPreviewName) photoPreviewName.textContent = file.name || "Pasted recipe photo";
+      if (photoPreviewInfo) {
+        photoPreviewInfo.textContent = `${prepared.width}×${prepared.height}px · ~${prepared.kb} KB JPEG ready for AI`;
+      }
+      if (photoPreviewWrap) photoPreviewWrap.hidden = false;
+      if (photoDropzone) photoDropzone.hidden = true;
+      if (photoStatusEl) {
+        photoStatusEl.className = "mr-form-note mr-form-note--ok";
+        photoStatusEl.textContent = "Photo ready! Click a button below to read it into a flow table.";
+      }
+      syncPhotoScanButtons();
+    } catch (err) {
+      selectedPhotoDataUrl = null;
+      if (photoStatusEl) {
+        photoStatusEl.className = "mr-form-note mr-form-note--err";
+        photoStatusEl.textContent =
+          err instanceof Error ? err.message : "Could not read that image file.";
+      }
+      syncPhotoScanButtons();
+    }
+  };
+
+  const clearSelectedPhoto = (): void => {
+    selectedPhotoDataUrl = null;
+    if (photoInput) photoInput.value = "";
+    if (photoPreviewImg) photoPreviewImg.removeAttribute("src");
+    if (photoPreviewWrap) photoPreviewWrap.hidden = true;
+    if (photoDropzone) photoDropzone.hidden = false;
+    if (photoStatusEl) {
+      photoStatusEl.className = "mr-form-note";
+      photoStatusEl.textContent = "";
+    }
+    syncPhotoScanButtons();
+  };
+
+  photoInput?.addEventListener("change", () => {
+    const file = photoInput.files?.[0];
+    if (file) {
+      void loadPhotoFile(file);
+    }
+  });
+
+  photoClearBtn?.addEventListener("click", clearSelectedPhoto);
+
+  if (photoDropzone) {
+    photoDropzone.addEventListener("dragover", (e: DragEvent) => {
+      e.preventDefault();
+      photoDropzone.classList.add("is-dragover");
+    });
+    photoDropzone.addEventListener("dragleave", () => {
+      photoDropzone.classList.remove("is-dragover");
+    });
+    photoDropzone.addEventListener("drop", (e: DragEvent) => {
+      e.preventDefault();
+      photoDropzone.classList.remove("is-dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) {
+        void loadPhotoFile(file);
+      }
+    });
+  }
+
+  document.addEventListener("paste", (e: ClipboardEvent) => {
+    const singlePanel = document.getElementById("sp-single");
+    if (!singlePanel || singlePanel.hidden) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          void loadPhotoFile(file);
+          showToast("Pasted recipe screenshot — ready to scan with AI!");
+          break;
+        }
+      }
+    }
+  });
+
   const paintAiUsage = (usage: AiUsageInfo | null): void => {
     if (!usage) return;
     const pct = Math.min(100, Math.round((usage.usedNeurons / usage.hardStopLimit) * 100));
     const isBlocked = usage.status === "blocked";
     const isWarn = usage.status === "warning";
+    aiQuotaBlocked = isBlocked;
 
     if (builderAiUsageBar) {
       const bg = isBlocked ? "#fdecea" : isWarn ? "#fff4db" : "rgba(255,255,255,0.75)";
@@ -1388,7 +1618,62 @@ export async function mountAdminPage(): Promise<void> {
         btn.textContent = "🛑 Limit Reached";
       }
     });
+
+    syncPhotoScanButtons();
   };
+
+  const runPhotoScan = async (autoSave: boolean): Promise<void> => {
+    if (!selectedPhotoDataUrl || isScanningPhoto) return;
+    isScanningPhoto = true;
+    syncPhotoScanButtons();
+    if (photoScanBuilderBtn && !autoSave) {
+      photoScanBuilderBtn.textContent = "📷 Reading recipe photo…";
+    }
+    if (photoScanSaveBtn && autoSave) {
+      photoScanSaveBtn.textContent = "✨ Scanning & saving…";
+    }
+    if (photoStatusEl) {
+      photoStatusEl.className = "mr-form-note";
+      photoStatusEl.textContent =
+        "AI Vision is reading your recipe photo and building the flow table…";
+    }
+    showToast("Reading recipe photo with Cloudflare Workers AI…");
+
+    const res = await importRecipeFromImage(
+      selectedPhotoDataUrl,
+      autoSave,
+      photoHintInput?.value,
+    );
+
+    isScanningPhoto = false;
+    if (res.usage) {
+      paintAiUsage(res.usage);
+    } else {
+      syncPhotoScanButtons();
+    }
+
+    if (photoStatusEl) {
+      photoStatusEl.className = `mr-form-note ${res.ok ? "mr-form-note--ok" : "mr-form-note--err"}`;
+      photoStatusEl.textContent = res.message;
+    }
+
+    showToast(res.message);
+
+    if (res.ok && res.recipe) {
+      populateBuilderFromRecipe(res.recipe);
+      if (autoSave) {
+        await refreshManagedList();
+      }
+    }
+  };
+
+  photoScanBuilderBtn?.addEventListener("click", () => {
+    void runPhotoScan(false);
+  });
+
+  photoScanSaveBtn?.addEventListener("click", () => {
+    void runPhotoScan(true);
+  });
 
   void fetchAiUsageStatus().then(paintAiUsage);
 
