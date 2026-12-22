@@ -72,7 +72,7 @@ export const RecipeItemSchema = z.object({
   rating: z.coerce.number().min(1).max(5).default(5.0),
   reviewCount: z.coerce.number().int().min(0).default(1),
   timesCooked: z.coerce.number().int().min(0).default(1),
-  cookName: z.string().trim().min(1).max(120).default("Mom (Evelyn)"),
+  cookName: z.string().trim().min(1).max(120).default("Mom (Marion)"),
   cookRole: z.string().trim().max(160).default("Chief Baker & Flow-Table Architect"),
   cookAvatarUrl: z
     .string()
@@ -397,7 +397,7 @@ function normalizeSingleRecipeCandidate(
         ? obj.cookName.trim()
         : typeof obj.author === "string" && obj.author.trim()
           ? obj.author.trim()
-          : "Mom (Evelyn)",
+          : "Mom (Marion)",
     cookRole:
       typeof obj.cookRole === "string" && obj.cookRole.trim()
         ? obj.cookRole.trim()

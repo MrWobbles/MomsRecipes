@@ -45,7 +45,7 @@ const SAMPLE_BULK_JSON = JSON.stringify(
       cookMinutes: 12,
       totalTimeLabel: "27m total",
       servings: "24 cookies",
-      cookName: "Mom (Evelyn)",
+      cookName: "Mom (Marion)",
       handwrittenTag: "Don't skip the cream of tartar!",
       highlights: [
         "Cream of tartar gives snickerdoodles their signature tangy chew",
@@ -351,7 +351,7 @@ function renderStudioDashboardHtml(email: string): string {
                   </div>
                   <div class="mr-field">
                     <label class="mr-field__label" for="b-cook">Family Cook Name</label>
-                    <input class="mr-input" id="b-cook" name="cookName" value="Mom (Evelyn)" required />
+                    <input class="mr-input" id="b-cook" name="cookName" value="Mom (Marion)" required />
                   </div>
                 </div>
 
@@ -1393,7 +1393,7 @@ export async function mountAdminPage(): Promise<void> {
       reviewCount: 1,
       timesCooked: 1,
       cookName: (
-        (document.getElementById("b-cook") as HTMLInputElement)?.value ?? "Mom (Evelyn)"
+        (document.getElementById("b-cook") as HTMLInputElement)?.value ?? "Mom (Marion)"
       ).trim(),
       cookRole: "Family Kitchen Contributor",
       cookAvatarUrl:
