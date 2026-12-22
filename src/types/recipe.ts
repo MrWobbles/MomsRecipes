@@ -47,6 +47,12 @@ export interface FamilyReview {
   readonly comment: string;
 }
 
+export interface TraditionalRecipe {
+  readonly sourceUrl?: string;
+  readonly ingredients: readonly string[];
+  readonly instructions: readonly string[];
+}
+
 export interface RecipeItem {
   readonly slug: string;
   readonly title: string;
@@ -72,6 +78,7 @@ export interface RecipeItem {
   readonly highlights: readonly string[];
   readonly beforeYouStart: string;
   readonly flowTable: FlowTableMatrix;
+  readonly traditionalRecipe?: TraditionalRecipe;
   readonly stepNotes: readonly RecipeNoteSection[];
   readonly reviews: readonly FamilyReview[];
 }

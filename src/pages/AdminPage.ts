@@ -394,6 +394,17 @@ Preheat oven to 350°F (175°C)</textarea>
                   </div>
                 </div>
 
+                <div class="mr-admin-grid mr-admin-grid--2" style="margin-top: 1rem;">
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-trad-ingredients">Traditional Ingredients Fallback (optional — one per line)</label>
+                    <textarea class="mr-textarea" id="b-trad-ingredients" style="min-height: 6rem;" placeholder="Original ingredient list preserved as a fallback if needed"></textarea>
+                  </div>
+                  <div class="mr-field">
+                    <label class="mr-field__label" for="b-trad-instructions">Traditional Instructions Fallback (optional — one step per line)</label>
+                    <textarea class="mr-textarea" id="b-trad-instructions" style="min-height: 6rem;" placeholder="Original step-by-step directions preserved as a fallback if needed"></textarea>
+                  </div>
+                </div>
+
                 <!-- INGREDIENT ROWS -->
                 <div class="mr-builder-section">
                   <div class="mr-builder-section__head">
@@ -572,6 +583,9 @@ export async function mountAdminPage(): Promise<void> {
   const visualCanvasEl = document.getElementById("builder-visual-canvas");
   const bannersEl = document.getElementById("b-banners") as HTMLTextAreaElement | null;
   const finishBannersEl = document.getElementById("b-finish-banners") as HTMLTextAreaElement | null;
+  const tradIngredientsEl = document.getElementById("b-trad-ingredients") as HTMLTextAreaElement | null;
+  const tradInstructionsEl = document.getElementById("b-trad-instructions") as HTMLTextAreaElement | null;
+  let activeTraditionalSourceUrl: string | undefined;
   const titleInput = document.getElementById("b-title") as HTMLInputElement | null;
   const slugInput = document.getElementById("b-slug") as HTMLInputElement | null;
 
@@ -1118,6 +1132,13 @@ export async function mountAdminPage(): Promise<void> {
     if (beforeEl) beforeEl.value = r.beforeYouStart;
     if (bannersEl) bannersEl.value = r.flowTable.prepBanners.join("\n");
     if (finishBannersEl) finishBannersEl.value = (r.flowTable.finishBanners ?? []).join("\n");
+    if (tradIngredientsEl) {
+      tradIngredientsEl.value = (r.traditionalRecipe?.ingredients ?? []).join("\n");
+    }
+    if (tradInstructionsEl) {
+      tradInstructionsEl.value = (r.traditionalRecipe?.instructions ?? []).join("\n");
+    }
+    activeTraditionalSourceUrl = r.traditionalRecipe?.sourceUrl;
 
     ingDrafts.length = 0;
     for (const ing of r.flowTable.ingredients) {
@@ -1390,6 +1411,22 @@ export async function mountAdminPage(): Promise<void> {
         beforeYouStartVal ||
         "Read across the flow table columns from left to right before turning on the oven.",
       flowTable: buildCurrentMatrix(),
+      traditionalRecipe: (() => {
+        const tradIngs = (tradIngredientsEl?.value ?? "")
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const tradSteps = (tradInstructionsEl?.value ?? "")
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (tradIngs.length === 0 && tradSteps.length === 0) return undefined;
+        return {
+          sourceUrl: activeTraditionalSourceUrl,
+          ingredients: tradIngs,
+          instructions: tradSteps,
+        };
+      })(),
       stepNotes: [],
       reviews: [],
     };

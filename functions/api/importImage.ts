@@ -135,8 +135,17 @@ REQUIRED JSON SCHEMA (return ONLY valid JSON, no markdown fences, no commentary)
   ],
   "finishBanners": [
     "Bake at 350°F (175°C) for 25–30 min until set"
+  ],
+  "traditionalIngredients": [
+    "1/2 cup unsalted butter"
+  ],
+  "traditionalInstructions": [
+    "Preheat oven to 350°F (175°C) and grease an 8x8-in pan.",
+    "Melt butter gently, then combine remaining ingredients and bake 25–30 min until set."
   ]
-}`;
+}
+
+IMPORTANT: Also transcribe the traditional recipe faithfully into "traditionalIngredients" (each ingredient line as written in the photo) and "traditionalInstructions" (complete step-by-step plain-text directions as written in the photo) so the cook always has the full original recipe as a fallback.`;
 
   const hintText =
     userHint && userHint.trim().length > 0
@@ -266,6 +275,30 @@ function buildRecipeFromVisionJson(
         .slice(0, 6)
     : [];
 
+  const traditionalIngredients = Array.isArray(parsed.traditionalIngredients)
+    ? parsed.traditionalIngredients
+        .map((line) => stripMarkdown(String(line ?? "")))
+        .filter((line) => line.length > 0 && line.length <= 240)
+        .slice(0, 40)
+    : flowTable.ingredients.map((i) =>
+        `${i.amountText}${i.metricText ? ` (${i.metricText})` : ""} ${i.item}`.trim(),
+      );
+
+  const traditionalInstructions = Array.isArray(parsed.traditionalInstructions)
+    ? parsed.traditionalInstructions
+        .map((step) => stripMarkdown(String(step ?? "")))
+        .filter((step) => step.length > 0 && step.length <= 600)
+        .slice(0, 40)
+    : [];
+
+  const traditionalRecipe =
+    traditionalIngredients.length > 0 || traditionalInstructions.length > 0
+      ? {
+          ingredients: traditionalIngredients,
+          instructions: traditionalInstructions,
+        }
+      : undefined;
+
   return {
     slug: toSlug(rawTitle),
     title: rawTitle,
@@ -295,6 +328,7 @@ function buildRecipeFromVisionJson(
         : ["Scanned from a recipe photo and formatted into Mom's horizontal flow table"],
     beforeYouStart,
     flowTable,
+    traditionalRecipe,
     stepNotes: [],
     reviews: [],
   };

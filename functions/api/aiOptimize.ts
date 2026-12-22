@@ -159,6 +159,8 @@ export interface AiRawFlowResponse {
   readonly cookMinutes?: unknown;
   readonly highlights?: unknown;
   readonly cookName?: unknown;
+  readonly traditionalIngredients?: unknown;
+  readonly traditionalInstructions?: unknown;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -482,6 +484,12 @@ Return ONLY valid JSON matching that exact schema (no markdown fences, no commen
       summary: n.summary,
       tips: n.tips,
     })),
+    traditionalRecipe: recipe.traditionalRecipe
+      ? {
+          ingredients: recipe.traditionalRecipe.ingredients,
+          instructions: recipe.traditionalRecipe.instructions,
+        }
+      : undefined,
   };
 
   const hintBlock =

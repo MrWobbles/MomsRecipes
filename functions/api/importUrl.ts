@@ -585,9 +585,15 @@ export function extractRecipeFromHtml(html: string, sourceUrl: string): RecipeIt
       "Read across the flow table columns from left to right before starting.",
     flowTable: {
       prepBanners,
+      finishBanners: [],
       ingredients: parsedIngredients,
       actions,
       columnCount,
+    },
+    traditionalRecipe: {
+      sourceUrl,
+      ingredients: rawIngredients.slice(0, 40),
+      instructions: rawSteps.slice(0, 40),
     },
     stepNotes,
     reviews: [],

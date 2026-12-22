@@ -7,7 +7,7 @@ export function renderFooter(config: SiteConfig): string {
     <div class="mr-container">
       <div class="mr-footer__bottom" style="margin-top: 0; padding-top: 0; border-top: 0;">
         <p>&copy; ${year} ${esc(config.siteName)}. Family recipes in step-by-step flow tables.</p>
-        <p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/admin.html">Kitchen Login</a></p>
+        <p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/admin.html">Kitchen Studio (Admin)</a></p>
       </div>
     </div>
   `;

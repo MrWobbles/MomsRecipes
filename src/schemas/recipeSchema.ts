@@ -42,6 +42,12 @@ export const RecipeNoteSectionSchema = z.object({
   tips: z.array(z.string().min(1)),
 });
 
+export const TraditionalRecipeSchema = z.object({
+  sourceUrl: z.string().trim().optional(),
+  ingredients: z.array(z.string().trim().min(1)).default([]),
+  instructions: z.array(z.string().trim().min(1)).default([]),
+});
+
 export const FamilyReviewSchema = z.object({
   author: z.string().min(1),
   role: z.string(),
@@ -86,6 +92,7 @@ export const RecipeItemSchema = z.object({
     .trim()
     .default("Read through the flow table from left to right before starting."),
   flowTable: FlowTableMatrixSchema,
+  traditionalRecipe: TraditionalRecipeSchema.optional(),
   stepNotes: z.array(RecipeNoteSectionSchema).default([]),
   reviews: z.array(FamilyReviewSchema).default([]),
 });
@@ -431,6 +438,16 @@ function normalizeSingleRecipeCandidate(
       actions,
       columnCount,
     },
+    traditionalRecipe: (() => {
+      const parsedTrad = TraditionalRecipeSchema.safeParse(obj.traditionalRecipe);
+      if (
+        parsedTrad.success &&
+        (parsedTrad.data.ingredients.length > 0 || parsedTrad.data.instructions.length > 0)
+      ) {
+        return parsedTrad.data;
+      }
+      return undefined;
+    })(),
     stepNotes: Array.isArray(obj.stepNotes)
       ? obj.stepNotes
           .map((s) => RecipeNoteSectionSchema.safeParse(s))

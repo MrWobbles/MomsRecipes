@@ -85,6 +85,29 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
       </div>`
       : `<p>Follow the columns from left to right in the flow table above.</p>`;
 
+  const trad = recipe.traditionalRecipe;
+  const hasTraditional = Boolean(
+    trad && (trad.ingredients.length > 0 || trad.instructions.length > 0),
+  );
+  const tradIngredientsHtml =
+    trad && trad.ingredients.length > 0
+      ? `<ul class="mr-ticks" style="margin-block: 0.85rem 1.75rem;">
+          ${trad.ingredients.map((line) => `<li>${esc(line)}</li>`).join("")}
+        </ul>`
+      : "";
+  const tradInstructionsHtml =
+    trad && trad.instructions.length > 0
+      ? `<ol style="display: grid; gap: 0.85rem; padding-left: 1.35rem; margin-block: 0.85rem 1.5rem; list-style: decimal; color: var(--color-text-primary); line-height: 1.55;">
+          ${trad.instructions.map((step) => `<li>${esc(step)}</li>`).join("")}
+        </ol>`
+      : "";
+  const tradSourceHtml =
+    trad?.sourceUrl && /^https?:\/\//i.test(trad.sourceUrl)
+      ? `<p style="font-size: var(--text-xs); color: var(--color-text-secondary); margin-top: 1rem;">
+          Original source: <a href="${safeUrl(trad.sourceUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--color-text-sage); text-decoration: underline;">${esc(trad.sourceUrl)}</a>
+        </p>`
+      : "";
+
   return `
     <section class="mr-chero" aria-labelledby="pg-title">
       <div class="mr-container mr-chero__grid">
@@ -128,6 +151,11 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
           <div class="mr-tabs" role="tablist" aria-label="Recipe sections" style="margin-top: 2rem; margin-bottom: 1.5rem;">
             <button role="tab" id="tab-overview" aria-selected="true" aria-controls="p-overview">Kitchen Notes</button>
             <button role="tab" id="tab-steps" aria-selected="false" aria-controls="p-steps" tabindex="-1">Column-by-Column Notes</button>
+            ${
+              hasTraditional
+                ? `<button role="tab" id="tab-traditional" aria-selected="false" aria-controls="p-traditional" tabindex="-1">Traditional Recipe</button>`
+                : ""
+            }
           </div>
 
           <div id="p-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
@@ -143,6 +171,20 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
             <h2 style="margin-bottom: 1rem;">Column-by-Column Breakdown</h2>
             ${notesAccordionHtml}
           </div>
+
+          ${
+            hasTraditional
+              ? `
+          <div id="p-traditional" role="tabpanel" aria-labelledby="tab-traditional" tabindex="0" hidden>
+            <p style="font-size: var(--text-xs); color: var(--color-text-secondary); margin-bottom: 1.25rem;">
+              Original traditional recipe preserved as a fallback alongside the flow-table card.
+            </p>
+            ${tradIngredientsHtml ? `<h2>Ingredients</h2>${tradIngredientsHtml}` : ""}
+            ${tradInstructionsHtml ? `<h2>Instructions</h2>${tradInstructionsHtml}` : ""}
+            ${tradSourceHtml}
+          </div>`
+              : ""
+          }
         </div>
 
         <aside class="mr-enrol" aria-label="Recipe Box Actions">
@@ -168,6 +210,13 @@ export function renderRecipeDetailPage(config: SiteConfig): string {
             <button class="mr-btn mr-btn--soft mr-btn--block" type="button" id="detail-print-btn">
               Print Flow-Table Card
             </button>
+            ${
+              hasTraditional
+                ? `<button class="mr-btn mr-btn--soft mr-btn--block" type="button" id="detail-traditional-btn">
+                    📄 View Traditional Recipe ↓
+                  </button>`
+                : ""
+            }
             <a
               class="mr-btn mr-btn--ink mr-btn--block"
               id="detail-edit-btn"
@@ -301,6 +350,14 @@ export function mountRecipeDetailPage(config: SiteConfig): void {
 
   document.getElementById("detail-print-btn")?.addEventListener("click", () => {
     window.print();
+  });
+
+  document.getElementById("detail-traditional-btn")?.addEventListener("click", () => {
+    const tradTab = document.getElementById("tab-traditional") as HTMLButtonElement | null;
+    if (tradTab) {
+      tradTab.click();
+      tradTab.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   });
 
   // Reveal admin-only Edit & AI Optimize buttons when logged in

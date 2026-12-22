@@ -43,7 +43,7 @@ export function renderHeader(config: SiteConfig, activeRoute: RouteId): string {
 
       <nav class="mr-nav" id="site-nav" aria-label="Primary Navigation">
         ${navLinksHtml}
-        <a class="mr-nav__cta" href="/recipes.html">Browse Flow Recipes</a>
+        <a class="mr-nav__cta" href="/admin.html">Kitchen Studio (Admin)</a>
       </nav>
 
       <div class="mr-header__tools">
@@ -51,7 +51,7 @@ export function renderHeader(config: SiteConfig, activeRoute: RouteId): string {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <span>Search</span>
         </a>
-        <a class="mr-btn mr-btn--outline mr-header__cta" href="/recipes.html">Open Recipe Box</a>
+        <a class="mr-btn mr-btn--outline mr-header__cta" href="/admin.html"${activeRoute === "admin" ? ' aria-current="page"' : ""}>Kitchen Studio</a>
         <button class="mr-burger" id="site-burger" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
           <span></span><span></span><span></span>
         </button>
