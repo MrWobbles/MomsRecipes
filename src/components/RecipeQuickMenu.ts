@@ -5,9 +5,7 @@ import {
 } from "../utils/kitchenVoice.js";
 import type { RouteId } from "../utils/routing.js";
 import { showToast } from "../utils/seoMeta.js";
-
-const THEME_STORAGE_KEY = "mr-theme-mode";
-const LARGE_TEXT_STORAGE_KEY = "mr-recipe-large-text";
+import { loadUserPrefs, updateUserPrefs } from "../utils/userPrefsCookie.js";
 
 let activeWakeLock: WakeLockSentinel | null = null;
 let wakeLockDesired = false;
@@ -43,20 +41,18 @@ function playVoiceWakeChime(): void {
 }
 
 export function initSavedDisplayPreferences(): void {
-  try {
-    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (savedTheme === "dark") {
-      document.documentElement.setAttribute("data-theme", "dark");
-    } else if (savedTheme === "light") {
-      document.documentElement.removeAttribute("data-theme");
-    }
-    const savedLarge = window.localStorage.getItem(LARGE_TEXT_STORAGE_KEY);
-    if (savedLarge === "true") {
-      document.documentElement.setAttribute("data-recipe-large-text", "true");
-    }
-  } catch {
-    // Ignore storage errors
+  const prefs = loadUserPrefs();
+  if (prefs.darkMode) {
+    document.documentElement.setAttribute("data-theme", "dark");
+  } else {
+    document.documentElement.removeAttribute("data-theme");
   }
+  if (prefs.largeText) {
+    document.documentElement.setAttribute("data-recipe-large-text", "true");
+  } else {
+    document.documentElement.removeAttribute("data-recipe-large-text");
+  }
+  wakeLockDesired = Boolean(prefs.keepAwake);
 }
 
 function isDarkMode(): boolean {
@@ -69,11 +65,7 @@ function setDarkMode(enabled: boolean): void {
   } else {
     document.documentElement.removeAttribute("data-theme");
   }
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, enabled ? "dark" : "light");
-  } catch {
-    // Ignore
-  }
+  updateUserPrefs({ darkMode: enabled });
 }
 
 function isLargeText(): boolean {
@@ -86,11 +78,7 @@ function setLargeText(enabled: boolean): void {
   } else {
     document.documentElement.removeAttribute("data-recipe-large-text");
   }
-  try {
-    window.localStorage.setItem(LARGE_TEXT_STORAGE_KEY, String(enabled));
-  } catch {
-    // Ignore
-  }
+  updateUserPrefs({ largeText: enabled });
 }
 
 async function acquireWakeLock(): Promise<boolean> {
@@ -329,10 +317,28 @@ export function mountRecipeQuickMenu(route: RouteId): void {
     if (wakeDot) wakeDot.hidden = !on;
   };
 
+  // Restore saved Keep Awake preference across sessions
+  if (wakeLockDesired) {
+    syncWakeUi(true);
+    void acquireWakeLock().then((ok) => {
+      if (!ok && wakeLockDesired) {
+        // Some browsers require a user gesture before granting Wake Lock; acquire on first tap
+        const retryOnGesture = (): void => {
+          if (wakeLockDesired) {
+            void acquireWakeLock();
+          }
+        };
+        document.addEventListener("pointerdown", retryOnGesture, { once: true });
+        document.addEventListener("keydown", retryOnGesture, { once: true });
+      }
+    });
+  }
+
   wakeBtn?.addEventListener("click", async () => {
     if (!wakeLockDesired) {
       if (!("wakeLock" in navigator) || !navigator.wakeLock) {
         syncWakeUi(false);
+        updateUserPrefs({ keepAwake: false });
         showToast(
           "Keep Awake isn't supported in this browser — check your device Auto-Lock settings.",
         );
@@ -340,6 +346,7 @@ export function mountRecipeQuickMenu(route: RouteId): void {
       }
       const ok = await acquireWakeLock();
       wakeLockDesired = ok;
+      updateUserPrefs({ keepAwake: ok });
       syncWakeUi(ok);
       showToast(
         ok
@@ -348,6 +355,7 @@ export function mountRecipeQuickMenu(route: RouteId): void {
       );
     } else {
       wakeLockDesired = false;
+      updateUserPrefs({ keepAwake: false });
       await releaseWakeLock();
       syncWakeUi(false);
       showToast("Keep Awake turned off.");
@@ -528,15 +536,18 @@ export function mountRecipeQuickMenu(route: RouteId): void {
     if (wantOn) {
       if (!("wakeLock" in navigator) || !navigator.wakeLock) {
         syncWakeUi(false);
+        updateUserPrefs({ keepAwake: false });
         showToast("Keep Awake isn't supported in this browser.");
         return;
       }
       const ok = await acquireWakeLock();
       wakeLockDesired = ok;
+      updateUserPrefs({ keepAwake: ok });
       syncWakeUi(ok);
       showToast(ok ? "🎙️ Keep Awake turned ON." : "Could not activate Keep Awake.");
     } else {
       wakeLockDesired = false;
+      updateUserPrefs({ keepAwake: false });
       await releaseWakeLock();
       syncWakeUi(false);
       showToast("🎙️ Keep Awake turned off.");
@@ -658,6 +669,7 @@ export function mountRecipeQuickMenu(route: RouteId): void {
         window.print();
         break;
       case "voice_off":
+        updateUserPrefs({ voiceControl: false });
         activeVoiceController?.stop();
         showToast("🎙️ Voice control turned off.");
         break;
@@ -695,16 +707,44 @@ export function mountRecipeQuickMenu(route: RouteId): void {
 
     voiceBtn.addEventListener("click", async () => {
       if (controller.isActive()) {
+        updateUserPrefs({ voiceControl: false });
         controller.stop();
         showToast("Voice control turned off.");
       } else {
         voiceBtn.disabled = true;
         const started = await controller.start();
         voiceBtn.disabled = false;
+        updateUserPrefs({ voiceControl: started });
         if (started) {
           showToast('🎙️ Voice control ON — say "Hey Kitchen" followed by a command.');
         }
       }
     });
+
+    // Restore saved Voice Control preference across sessions
+    const savedPrefs = loadUserPrefs();
+    if (savedPrefs.voiceControl) {
+      const resumeVoice = async (): Promise<void> => {
+        if (controller.isActive()) return;
+        const ok = await controller.start();
+        if (!ok) {
+          updateUserPrefs({ voiceControl: false });
+        }
+      };
+      // Try starting immediately; if browser requires a user gesture, resume on first tap
+      void controller.start().then((ok) => {
+        if (!ok && loadUserPrefs().voiceControl) {
+          voiceBtn.setAttribute("aria-pressed", "true");
+          if (voiceHint) voiceHint.hidden = false;
+          const resumeOnGesture = (): void => {
+            if (loadUserPrefs().voiceControl) {
+              void resumeVoice();
+            }
+          };
+          document.addEventListener("pointerdown", resumeOnGesture, { once: true });
+          document.addEventListener("keydown", resumeOnGesture, { once: true });
+        }
+      });
+    }
   }
 }

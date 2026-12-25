@@ -2,6 +2,7 @@ import type { FlowActionCell, FlowIngredientRow, FlowTableMatrix } from "../type
 import { addIngredientToCart, isIngredientInCart } from "../utils/mealPlanStore.js";
 import { esc } from "../utils/sanitize.js";
 import { showToast } from "../utils/seoMeta.js";
+import { loadUserPrefs, updateUserPrefs } from "../utils/userPrefsCookie.js";
 
 function formatScaledValue(val: number, useFractions = true): string {
   const rounded = Math.round(val * 100) / 100;
@@ -78,8 +79,6 @@ function renderIngredientText(ing: FlowIngredientRow, scale: number): string {
     metricPart,
   )}</span> ${esc(ing.item)}`;
 }
-
-const AUTO_FOOTER_STORAGE_KEY = "mr-flow-auto-footer";
 
 function formatActionAsFinishBanner(act: FlowActionCell): string {
   const cleanVerb = act.verb.trim();
@@ -158,19 +157,11 @@ function buildEffectiveFlowMatrix(
 }
 
 function loadAutoFooterPreference(): boolean {
-  try {
-    return window.localStorage.getItem(AUTO_FOOTER_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
+  return Boolean(loadUserPrefs().autoFooter);
 }
 
 function saveAutoFooterPreference(enabled: boolean): void {
-  try {
-    window.localStorage.setItem(AUTO_FOOTER_STORAGE_KEY, String(enabled));
-  } catch {
-    // Ignore storage errors
-  }
+  updateUserPrefs({ autoFooter: enabled });
 }
 
 /**
