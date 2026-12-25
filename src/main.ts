@@ -1,6 +1,10 @@
 import "./scss/styles.scss";
 import { mountFooter } from "./components/Footer.js";
 import { mountHeader } from "./components/Header.js";
+import {
+  initSavedDisplayPreferences,
+  mountRecipeQuickMenu,
+} from "./components/RecipeQuickMenu.js";
 import { SITE_CONFIG } from "./configs/siteConfig.js";
 import { mountAdminPage, renderAdminPageShell } from "./pages/AdminPage.js";
 import { mountCartPage, renderCartPage } from "./pages/CartPage.js";
@@ -101,9 +105,11 @@ function renderRouteWithConfig(
   }
 
   bindBrokenImageFallback(mainEl);
+  mountRecipeQuickMenu(route);
 }
 
 async function bootstrapApp(): Promise<void> {
+  initSavedDisplayPreferences();
   const route = detectRoute();
   mountHeader(SITE_CONFIG, route);
   mountFooter(SITE_CONFIG);

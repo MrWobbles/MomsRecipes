@@ -932,6 +932,79 @@
   }
 }
 
+:root[data-theme="dark"] {
+  .mr-flow-card__colbar {
+    background-color: #212c20;
+    border-color: rgb(94 168 97 / 0.42);
+  }
+
+  .mr-flow-table {
+    &__prep,
+    &__finish {
+      background-color: #202c20;
+    }
+
+    &__finish.is-done,
+    &__finish[aria-pressed="true"] {
+      background-color: #263626;
+    }
+
+    &__colhead-row,
+    &__colhead--step {
+      background-color: #223022;
+    }
+
+    &__colhead--step.is-collapsed {
+      background-color: #1c241c;
+
+      &.is-completed {
+        background-color: #283d28;
+      }
+    }
+
+    &__ing:hover {
+      background-color: #232c22;
+    }
+
+    &__ing--checked {
+      background-color: #1f291e;
+    }
+
+    &__action.is-collapsed {
+      background-color: #1a1f1a;
+
+      &.is-completed {
+        background-color: #233322;
+      }
+    }
+
+    &__spacer.is-collapsed {
+      background-color: #181c18;
+
+      &.is-completed {
+        background-color: #212f20;
+      }
+    }
+  }
+
+  .mr-nutri__macro {
+    &--carbs {
+      background-color: #1e2d1e;
+      border-color: rgb(94 168 97 / 0.38);
+    }
+
+    &--protein {
+      background-color: #1b2736;
+      border-color: rgb(88 153 219 / 0.35);
+    }
+
+    &--fat {
+      background-color: #302819;
+      border-color: rgb(224 172 56 / 0.35);
+    }
+  }
+}
+
 @media print {
   @page {
     margin: 0.5in;

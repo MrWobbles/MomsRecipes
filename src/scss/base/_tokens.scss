@@ -56,3 +56,39 @@ $bp-lg: 960px;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-fast: 220ms;
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-brand-primary: #f2f2ec;
+  --color-action-primary: #f7941d;
+  --color-action-hover: #ffa842;
+  --color-accent-highlight: #f59e0b;
+  --color-accent-text: #fbbf24;
+  --color-surface-default: #161815;
+  --color-surface-subtle: #1f231e;
+  --color-surface-peach: #35271a;
+  --color-surface-peach-deep: #463221;
+  --color-surface-sage: #243624;
+  --color-surface-sage-deep: #2f482f;
+  --color-surface-cream: #1c1f1b;
+  --color-border-subtle: #2e342d;
+  --color-border-control: #5c665a;
+  --color-border-flow: #5ea861;
+  --color-text-primary: #f1f2ec;
+  --color-text-secondary: #c2c6bc;
+  --color-text-muted: #93998c;
+  --color-text-sage: #8fd18f;
+  --color-text-inverse: #141614;
+  --color-error-text: #ff9478;
+  --color-error-bg: #361d17;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-md: 0 4px 18px -6px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 10px 32px -10px rgb(0 0 0 / 0.72);
+}
+
+:root[data-recipe-large-text="true"] {
+  .mr-flow-table {
+    font-size: clamp(1rem, 0.96rem + 0.35vw, 1.24rem);
+    line-height: 1.44;
+  }
+}
