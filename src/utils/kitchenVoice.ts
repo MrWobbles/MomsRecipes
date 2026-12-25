@@ -288,13 +288,35 @@ export class KitchenVoiceController {
     return this.active;
   }
 
-  public start(): boolean {
+  public async start(): Promise<boolean> {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       this.callbacks.onError(
         "Voice control isn't supported in this browser. Try Safari on iPad/iPhone or Chrome.",
       );
       return false;
+    }
+
+    // Explicitly trigger the browser's native microphone permission prompt first
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((t) => t.stop());
+      } catch (err) {
+        const name = err instanceof Error ? err.name : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          this.callbacks.onError(
+            "Microphone permission was denied. Please allow microphone access when prompted or in your browser's site settings.",
+          );
+        } else if (name === "NotFoundError") {
+          this.callbacks.onError("No microphone was detected on this device.");
+        } else {
+          this.callbacks.onError(
+            "Could not access the microphone. Check your browser's microphone settings and try again.",
+          );
+        }
+        return false;
+      }
     }
 
     this.stop();

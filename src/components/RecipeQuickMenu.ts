@@ -693,12 +693,14 @@ export function mountRecipeQuickMenu(route: RouteId): void {
     });
     activeVoiceController = controller;
 
-    voiceBtn.addEventListener("click", () => {
+    voiceBtn.addEventListener("click", async () => {
       if (controller.isActive()) {
         controller.stop();
         showToast("Voice control turned off.");
       } else {
-        const started = controller.start();
+        voiceBtn.disabled = true;
+        const started = await controller.start();
+        voiceBtn.disabled = false;
         if (started) {
           showToast('🎙️ Voice control ON — say "Hey Kitchen" followed by a command.');
         }
